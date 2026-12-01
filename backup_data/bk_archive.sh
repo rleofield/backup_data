@@ -1,8 +1,6 @@
 #!/bin/bash
-# edited
-
 # file: bk_archive.sh
-# bk_version 26.04.1
+# bk_version 26.08.1
 
 
 # Copyright (C) 2017-2026 Richard Albrecht
