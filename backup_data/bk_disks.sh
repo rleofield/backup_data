@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # file: bk_disk.sh
-# bk_version  26.05.1
+# bk_version  26.11.1
 
 # Copyright (C) 2017-2026 Richard Albrecht
 # www.rleofield.de
@@ -62,8 +62,8 @@ fi
 
 
 # exit values
-# exit $BK_EXECONCESTOPPED - test 'exec once' stopped
-# exit $BK_NORMALDISKLOOPEND  - 99, normal end
+# exit $BK_EXECONCESTOPPED 
+# exit $BK_NORMALDISKLOOPEND  
 # exit $BK_STOPPED -   normal stop, file 'stop' detected
 
 
@@ -79,75 +79,44 @@ readonly lv_tracelogname="disks"
 
 function init_cfg_variables {
 
+
 	# from cfg.ssh_login
-	local _temp=""
-	if variable_is_set sshlogin
-	then
-		_temp=${sshlogin}
-	fi
-	readonly cfg_sshlogin="$_temp"
+	# checked in src_log.sh 'check_ssh_config'
+	# called in bk_main.sh
+	readonly cfg_sshlogin="${sshlogin}"
+	readonly cfg_sshhost="${sshhost}"
+	readonly cfg_sshport="${sshport}"
+	readonly cfg_sshtargetfolder="${sshtargetfolder}"
 
-	_temp=""
-	if variable_is_set sshhost
-	then
-		_temp=${sshhost}
-	fi
-	readonly cfg_sshhost="$_temp"
+	readonly cfg_sshlogin2="${sshlogin2}"
+	readonly cfg_sshhost2="${sshhost2}"
+	readonly cfg_sshport2="${sshport2}"
+	readonly cfg_sshtargetfolder2="${sshtargetfolder}2"
 
-	_temp=""
-	if variable_is_set sshport
-	then
-		_temp="${sshport}"
-	fi
-	readonly cfg_sshport="$_temp"
 
-	_temp=""
-	if variable_is_set sshtargetfolder
+	# in cfg.projects
+	if ! variable_is_set bv_globalwaittimeinterval
 	then
-		_temp=${sshtargetfolder}
+		dlog "   bk_disks configuration: 'bv_globalwaittimeinterval' is not set"
+		return $BK_FATAL
 	fi
-	readonly cfg_sshtargetfolder="$_temp"
-	
-	 _temp=""
-	if variable_is_set sshlogin2
-	then
-		_temp=${sshlogin2}
-	fi
-	readonly cfg_sshlogin2="$_temp"
-
-	_temp=""
-	if variable_is_set sshhost2
-	then
-		_temp=${sshhost2}
-	fi
-	readonly cfg_sshhost2="$_temp"
-
-	_temp=""
-	if variable_is_set sshport2
-	then
-		_temp="${sshport2}"
-	fi
-	readonly cfg_sshport2="$_temp"
-
-	_temp=""
-	if variable_is_set sshtargetfolder2
-	then
-		_temp=${sshtargetfolder}2
-	fi
-	readonly cfg_sshtargetfolder2="$_temp"
-
 	# backup waits after end of loop
 	# convert to base 10
 	readonly cfg_waittimestart10=$(  get_decimal_waittimestart $bv_globalwaittimeinterval )
 	readonly cfg_waittimeend10=$(  get_decimal_waittimeend $bv_globalwaittimeinterval )
 
-	#  get from cfg.projects, var $DISKLIST
+	# in cfg.projects
+	if ! variable_is_set DISKLIST
+	then
+		dlog "   bk_disks configuration: 'DISKLIST' is not set"
+		return $BK_FATAL
+	fi
 	readonly cfg_disklist=$DISKLIST
 
 	# is_waittimeinterval_empty
-	if test $cfg_waittimeend10 -eq $cfg_waittimestart10
+	if test $cfg_waittimeend10 -ne $cfg_waittimestart10
 	then
-		dlog "global waittime interval is not set or empty, set in 'cfg.projects', used var 'cfg_globalwaittimeinterval'"
+		dlog "--- global waittime interval: from $cfg_waittimestart10 to $cfg_waittimeend10"
 	fi
 
 	# list of headers
@@ -156,8 +125,20 @@ function init_cfg_variables {
 	cfg_successline_header=( $SUCCESSLINE )
 
 	# SUCCESSLINEWIDTH is defined in 'cfg.successloglineheader'
-	cfg_successline_width=$SUCCESSLINEWIDTH
-	cfg_successlines_file=$file_successloglines
+	if ! variable_is_set SUCCESSLINEWIDTH
+	then
+		dlog "   bk_disks configuration: 'SUCCESSLINEWIDTH' is not set"
+		return $BK_FATAL
+	fi
+	readonly cfg_successline_width=$SUCCESSLINEWIDTH
+
+	# file_successloglines is defined in 'cfg.successloglineheader'
+	if ! variable_is_set file_successloglines
+	then
+		dlog "   bk_disks configuration: 'file_successloglines' is not set"
+		return $BK_FATAL
+	fi
+	readonly cfg_successlines_file=$file_successloglines
 }
 
 
@@ -187,8 +168,6 @@ function init_local_variables {
 	# list is filled in bk_loop.sh
 	lv_executedprojects=""
 	lv_disklist=""
-
-
 }
 
 
@@ -219,10 +198,10 @@ function check_stop {
 	if test -f $lv_stopfile
 	then
 		local msg=$(  get_runningnumber )
-		dlog "$text_backup_stopped in '$_name', counter: $msg  "
-		dlog "remove stop file"
+		#dlog "$text_backup_stopped in '$_name', counter: $msg  "
+		#dlog "remove stop file"
 		rm $lv_stopfile
-		dlog "exit bk_stopped"
+		#dlog "exit bk_stopped"
 		exit $BK_STOPPED
 	fi
 	return 0
@@ -303,30 +282,35 @@ function loop_until_minute  {
 	local _minute=$(date +%M)
 	while [  $_minute -ne $_endminute ] 
 	do
-		# sleep 2 sec
 		local _sleeptime="2"
 		sleep  $_sleeptime
 		# every 2 sec check stop
 		check_stop "in loop_until_minute: $_minute "
-		_minute=$(date +%M)
 		_count=$(( _count + _sleeptime ))
-		# count until 900 sec done = 15 minutes
-		if [ $_count -ge 900 ]
+		_minute=$(date +%M)
+		# count until 60 sec done = 1 minute
+		if [ $_count -ge 60 ]
 		then
-			dlog "minute: $_minute"
-			_count=0
+			ll="15 30 45"
+			if echo $ll | grep -w -q $_minute
+			then
+				dlog "minute: $_minute"
+				_count=0
+			fi
 		fi
+		
 	done
 	return 0
 }
 
 
 
+#  "${_sshlogin}" "${_sshhost}" "${_sshtargetfolder}" "${_sshport}"
 function do_ping_host {
 
-	local _user=$1
+	local _login=$1
 	local _host=$2
-	local _folder=$3
+	local _targetfolder=$3
 	local _port=$4
 
 	#dlog "in ping, host: $_host"
@@ -334,15 +318,17 @@ function do_ping_host {
 	local _ping_RET=$?
         if test $_ping_RET -eq 0
         then
+		# host exists
+
 		#dlog "ping ok  ping -c1 $_host "
-		ssh_test_str="x=99; y=88; if test  -d $_folder; then  exit 99; else exit 88; fi" 
-		ssh_test_login="ssh -p $_port $_user@$_host '${ssh_test_str}'"
+		local _ssh_test_str="x=99; y=88; if test  -d $_targetfolder; then  exit 99; else exit 88; fi" 
+		local _ssh_test_login="ssh -p $_port $_login@$_host '${_ssh_test_str}'"
 		#dlog "$ssh_test_login"
-		eval "${ssh_test_login}"  &> /dev/null
+		eval "${_ssh_test_login}"  &> /dev/null
 		local _ping1_RET=$?
 		if test  $_ping1_RET -eq 99 
 		then
-			# host exists
+			# host and targetfolder are ok
 			return 0
 		fi
 	fi
@@ -386,7 +372,7 @@ function successlog {
 
 	# copy lv_successloglinestxt to local folder, in any case, also if sshlogin is empty
 	# sshtargetfolder
-	dlog "cp $lv_successloglinestxt  ${bv_backup_messages_testfolder}/${cfg_successlines_file}"
+	#dlog "--- cp $lv_successloglinestxt  ${bv_backup_messages_testfolder}/${cfg_successlines_file}"
 	cp $lv_successloglinestxt  ${bv_backup_messages_testfolder}/${cfg_successlines_file}
 
 }
@@ -394,7 +380,7 @@ function successlog {
 # parameter
 # $1 login: '${cfg_sshlogin}', $2 target: '${cfg_sshtargetfolder}', $3 host: '${cfg_sshhost}', $4 port: '${cfg_sshport}' "
 # successlog_notifymessages_send_host ${cfg_sshlogin} ${cfg_sshtargetfolder} ${cfg_sshhost} ${cfg_sshport}
-function successlog_notifymessages_send_host {
+function successlog_notifymessages_send_remote_host {
 	
 	local _sshlogin=$1
 	local _sshtargetfolder=$2
@@ -402,34 +388,32 @@ function successlog_notifymessages_send_host {
 	local _sshport=$4
 
 	# check, if host is available
-	dlog "   target folder is remote, check host and folder: '${_sshlogin}@${_sshhost}:${_sshtargetfolder}'"
+	dlog "--- target folder is remote, check host and folder: '${_sshlogin}@${_sshhost}:${_sshtargetfolder}'"
 	do_ping_host "${_sshlogin}" "${_sshhost}" "${_sshtargetfolder}" "${_sshport}"
 	ping_RET=$?
 	# dlog "ping, RET: $ping_RET"
 	if [ $ping_RET -eq  0 ]
 	then
-
-
-		# add *, sshtargetfolder has slash at end, in cfg.ssh_login
+		# add *, sshtargetfolder  is terminated with slash end, set in cfg.ssh_login
 		local remote_ssh_targetfolder_wildcard="rm ${_sshtargetfolder}*"
 		local sshlogin_for_remove="ssh -p $_sshport $_sshlogin@$_sshhost '${remote_ssh_targetfolder_wildcard}'"
-		dlog "   remote remove: '$sshlogin_for_remove'"
+		#dlog "   remote remove: '$sshlogin_for_remove'"
 		eval "$sshlogin_for_remove"
 		# copy to remote target folder, no --delete
 		rsync_remote_shell="ssh -4 -p $_sshport"
 		COMMAND="rsync -a  -e '$rsync_remote_shell' ${bv_backup_messages_testfolder}/* ${_sshlogin}@${_sshhost}:${_sshtargetfolder} "
-		dlog "   remote rsync command:  '$COMMAND'"
+		#dlog "   remote rsync command:  '$COMMAND'"
 		eval "$COMMAND"
 		local _eval_RET=$?
 		if [ $_eval_RET -gt 0 ]
 		then
-			dlog "   remote rsync failed"
+			dlog "!!   remote rsync failed"
 			dlog ""
 		else
-			dlog "   remote rsync was ok"
+			dlog "---  remote rsync was ok"
 		fi
 	else
-		dlog "   host '$_sshhost' is not up, notify message not copied"
+		dlog "!!   host '$_sshhost' is not up, notify message not copied"
 	fi
 }
 
@@ -438,26 +422,27 @@ function successlog_notifymessages_send_localhost {
 	# no host, no port, is local copy
 	local _user=$1
 	local _targetfolder=$2
-	#local _sshhost=$3
-	#local _sshport=$4
 
 	# remove all files in targetfolder*
-	# add *, sshtargetfolder has slash at end, in cfg.ssh_login
-	local local_ssh_targetfolder_wildcard="rm ${_targetfolder}*"
-	dlog "   targetfolder is at 'localhost', local remove: '$local_ssh_targetfolder_wildcard'"
-	eval "$local_ssh_targetfolder_wildcard"
+
+	#     add *, sshtargetfolder is terminated with slash end, set in cfg.ssh_login
+	local _ssh_targetfolder_wildcard="rm ${_targetfolder}*"
+	#dlog "--- targetfolder is at 'localhost', local remove: '$_ssh_targetfolder_wildcard'"
+	eval "$_ssh_targetfolder_wildcard"
+
 	local COMMAND="rsync -a ${bv_backup_messages_testfolder}/* ${_targetfolder}"
-	dlog "   rsync command: '$COMMAND'"
+	#dlog "--- local rsync command: '$COMMAND'"
 	eval "$COMMAND"
+
 	local eval_RET=$?
 	if [ $eval_RET -gt 0 ]
 	then
-		dlog "local rsync failed"
+		dlog "!! rsync failed"
 		dlog ""
-	else
-		dlog "rsync was ok"
+	#else
+		#dlog "--- rsync was ok"
 	fi
-	dlog "   set ownership: 'chown -R ${_user}:${_user} ${_targetfolder}'"
+	#dlog "--- set ownership: 'chown -R ${_user}:${_user} ${_targetfolder}'"
 	chown -R ${_user}:${_user} ${_targetfolder}
 }
 
@@ -475,16 +460,19 @@ function successlog_notifymessages_send {
 	local _host=$3
 	local _port=$4
 
-	dlog "   check target folder: '${_targetfolder}'"
+	#dlog "--- check target folder: '${_targetfolder}'"
 #	dlog "login: '${_login}', target: '${_targetfolder}'"
-	# if targetfolder string exists
+
+# 	if targetfolder variable is not empty
 	if [  -n  "${_targetfolder}" ] 
 	then
+
+#		if targethost is localhost
 		if [ "${_host}" = "localhost" ] || [ "${_host}" = "127.0.0.1" ]
 		then
 			successlog_notifymessages_send_localhost $_login $_targetfolder 
 		else
-			successlog_notifymessages_send_host $_login $_targetfolder $_host $_port
+			successlog_notifymessages_send_remote_host $_login $_targetfolder $_host $_port
 		fi
 	else
 		dlog "'targetfolder' in cfg.sshlogin is empty"
@@ -493,8 +481,8 @@ function successlog_notifymessages_send {
 }
 
 function check_loginname {
-	local  _loginname=$1
-	# if login exists
+	local  _loginname="$1"
+	# if loginname exists, return 0
 	if [[   -n  "${_loginname}" ]] 
 	then	
 		return 0
@@ -503,16 +491,16 @@ function check_loginname {
 } 
 
 function successlog_notifymessages {
-	dlog ""
-	dlog "copy messages to target folder"
-	check_loginname "${cfg_sshlogin}"
+	#dlog ""
+	#dlog "--- copy messages to target folder"
+	check_loginname "${cfg_sshlogin}" 
 	local _ret=$?
 	if [[ $_ret -eq 0 ]]
 	then
-		dlog "login:  ${cfg_sshlogin},  target:  ${cfg_sshtargetfolder},  host: ${cfg_sshhost},   port: ${cfg_sshport}"
+		#dlog "--- login: ${cfg_sshlogin}, target: ${cfg_sshtargetfolder}, host: ${cfg_sshhost}, port: ${cfg_sshport}"
 		successlog_notifymessages_send ${cfg_sshlogin} ${cfg_sshtargetfolder} ${cfg_sshhost} ${cfg_sshport}
 	else
-		dlog "'sshlogin' is empty"
+		dlog "!! 'sshlogin' is empty"
 	fi
 
 	# login2
@@ -520,10 +508,10 @@ function successlog_notifymessages {
 	_ret=$?
 	if [[ $_ret -eq 0 ]]
 	then
-		dlog "login2: ${cfg_sshlogin2}, target2: ${cfg_sshtargetfolder2}, host2: ${cfg_sshhost2}, port2: ${cfg_sshport2} "
+		#dlog "--- login2: ${cfg_sshlogin2}, target2: ${cfg_sshtargetfolder2}, host2: ${cfg_sshhost2}, port2: ${cfg_sshport2} "
 		successlog_notifymessages_send ${cfg_sshlogin2} ${cfg_sshtargetfolder2} ${cfg_sshhost2} ${cfg_sshport2}
-	else
-		dlog "'sshlogin2' is empty"
+#	else
+#		dlog "--- 'sshlogin2' is empty"
 	fi
 
 }
@@ -566,11 +554,13 @@ function successlog_send {
 	local _length_successlist=${#lv_disks_successlist[@]}
 	local _length_unsuccesslist=${#lv_disks_unsuccesslist[@]}
 
-	if test "$_length_successlist" -eq "0" -a "$_length_unsuccesslist" -eq "0"  
+	if ! test "$_length_successlist" -eq "0" -a "$_length_unsuccesslist" -eq "0"  
 	then
-		dlog "successarrays are empty, don't write an entry to: $lv_successloglinestxt"
-	else
-		dlog "successarrays are not empty, write success/error entry to: $lv_successloglinestxt"
+		#dlog "--- successarrays are empty, don't write an entry to: $lv_successloglinestxt"
+		#dlog "--- successarrays are empty"
+	#else
+		#dlog "--- successarrays are not empty, write success/error entry to: $lv_successloglinestxt"
+		#dlog "--- write success/error entry to: $lv_successloglinestxt"
 		write_header
 		successlog  
 		successlog_notifymessages
@@ -585,7 +575,7 @@ function show_used_seconds {
 }
 
 
-# gruen: dserver
+# label: dirty projects array
 function copy_executedprojects_from_loop_to_disks {
 	if [ -f $bv_executedprojectsfile ]
 	then
@@ -597,36 +587,47 @@ function copy_executedprojects_from_loop_to_disks {
 
 
 function list_connected_disks_by_uuid {
-	local _oldifs=$IFS
-	IFS=$'\n'
 
-	# ls -1 /dev/disk/by-uuid/
-	for _uuid in $(ls -1 /dev/disk/by-uuid/)
+	for cfgdisk in $DISKLIST
 	do
-		if [ $(grep  ${_uuid}  uuid.txt | wc -l) -gt 0 ]
-		then
-		
-			local _line_=$(grep  ${_uuid}  uuid.txt | grep -v '#' ) 
-			for _l in $_line_
-			do
+		targetdisk1 "$cfgdisk" 
+		local _targetdisk=${targetdisk1returnvalue}
 
-				#   delete the longest match of $substring from front of $string
-				#   ${string##substring}
-				#   if not swap or boot, show diskname 
-
-				if ! [ -z "${_l##*swap*}" ] && ! [ -z "${_l##*boot*}" ] 
-				then
-					#  check, if # is not in _line
-					if [[ ! "$_l" =~ "#" ]]
+		local _oldifs=$IFS
+		IFS=$'\n'
+		# ls -1 /dev/disk/by-uuid/
+		for _uuid in $(ls -1 /dev/disk/by-uuid/)
+		do
+			if [ $(grep  ${_uuid}  uuid.txt | wc -l) -gt 0 ]
+			then
+				local _line_=$(grep  ${_uuid}  uuid.txt | grep -v '#' ) 
+				for _l in $_line_
+				do
+					#   delete the longest match of $substring from front of $string
+					#   ${string##substring}
+					#   if not swap or boot, show diskname 
+					if ! [ -z "${_l##*swap*}" ] && ! [ -z "${_l##*boot*}" ] 
 					then
-						dlog "  connected disk:  $_l"
+						#  check, if # is not in _line
+						if [[ ! "$_l" =~ "#" ]]
+						then
+							local _tmp=$( echo $_l | cut -d' ' -f1 )
+							if test $_tmp = $_targetdisk
+							then	
+								if [ "$cfgdisk" != "$_targetdisk" ]
+								then
+									dlog "         $_l ( is targetdisk of $cfgdisk )"
+								else
+									dlog "         $_l"
+								fi
+							fi
+						fi
 					fi
-				fi
-			done
-		fi
+				done
+			fi
+		done
+		IFS=$_oldifs
 	done
-	#dlog "  connected disks end"
-	IFS=$_oldifs
 }
 
 function trim_disknames {
@@ -669,10 +670,11 @@ function replace_disknames_with_targetdisks {
 	lv_disklist=""
 	for _disk in $cfg_disklist
 	do
-		local _targetdisk=$( targetdisk "$_disk" )
+		targetdisk1 "$_disk" 
+		local _targetdisk=${targetdisk1returnvalue}
 		if [ "$_disk" != "$_targetdisk" ]
 		then
-			_targetdisk="${_disk}(${_targetdisk})"
+			_targetdisk="${_disk} (${_targetdisk})"
 		fi
 		lv_disklist="${lv_disklist} $_targetdisk"
 	done
@@ -683,12 +685,15 @@ function replace_disknames_with_targetdisks {
 function call_bk_loop {
 	local _disk=$1
 	local _disk_displayname="$_disk"
-	local _targetdisk=$( targetdisk "$_disk" )
+	targetdisk1 "$_disk" 
+	local _targetdisk=${targetdisk1returnvalue}
+
 	if [ "$_disk" != "$_targetdisk" ]
 	then
 		_disk_displayname="$_disk ($_targetdisk)"
 	fi
-	dlog "= next disk: '$_disk_displayname' ="
+	#dlog "= next disk: '$_disk_displayname' ="
+	dlog ""
 	local _old_cc_logname=$lv_cc_logname
 	local _oldifs=$IFS
 	IFS=','
@@ -698,48 +703,72 @@ function call_bk_loop {
 	./bk_loop.sh "$_disk"
 	############################################################################
         local _bk_loop_RET=$?
-	
-	# exit values from 'bk_loop.sh'
-	# exit BK_DISKLABELNOTGIVEN 	- disk label from caller is empty
-	# exit BK_ARRAYSNOK		- property arrays have errors
-	# exit BK_NOINTERVALSET	    	- no backup time inteval configured in 'cfg.projects'
-	# exit BK_DISKNOTUNMOUNTED    	- ddisk could not be unmounted
-	# exit BK_MOUNTDIRTNOTEXIST   	- mount folder for backup disk is not present in '/mnt'
-	# exit BK_DISKNOTMOUNTED	- disk could not be mounted 
-	# exit BK_RSYNCFAILS		- rsync error
-	# exit BK_ROTATE_FAILS		- rotate error
-	# exit BK_SUCCESS		- all was ok
-
 	lv_cc_logname=$_old_cc_logname
-	# check
-	# exit BK_TIMELIMITNOTREACHED 	- for none project at this disk time limit is reached
-	# exit BK_DISKLABELNOTFOUND 	- disk with uuid not found in /dev/disk/by-uuid
-	# exit BK_DISKNOTUNMOUNTED	- disk could not be unmounted
-	# exit BK_DISK_IS_NOT_SET_IN_CONF	disk is not set in conf
+	
 
-	dlog ""
+	# check
+	# 1. BK_TIMELIMITNOTREACHED 		- for none project at this disk time limit is reached
+	# 2. BK_DISKLABELNOTFOUND 		- disk with uuid not found in /dev/disk/by-uuid, no error, maybe at next loop
+	# 3. BK_DISKLABELNOTGIVEN 		- disk label from caller is empty
+	# 4. BK_DISKNOTMOUNTED			- disk could not be mounted 
+	# 5. BK_DISKNOTUNMOUNTED		- disk could not be unmounted
+	# 6. BK_DISK_IS_NOT_SET_IN_CONF		- disk is not set in conf
+	# 7. BK_NOINTERVALSET 			- project key not found in array a_interval
+	# 8. BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE	- label of disk not found in array a_projects
+	# 9. BK_ARRAYSNOK			- property arrays have errors
+	# 10. BK_MOUNTDIRTNOTEXIST   		- mount folder for backup disk is not present in '/mnt'
+	# 11. BK_RSYNCFAILS			- rsync error
+	# 12. BK_ROTATE_FAILS			- rotate error
+	# 13. BK_SUCCESS			- all was ok
+
+
+	# dlog "test xxx"
+	# 1.
 	if test $_bk_loop_RET -eq $BK_TIMELIMITNOTREACHED
 	then
 		#dlog "ready, time limit of a project is not reached"
-		dlog "'$_disk_displayname' no project has timelimit reached, wait for next loop"
+		#dlog "--- '$_disk_displayname' no project has timelimit reached"
+		# no error, nothing to do
+		a=""
 	else
+	# 2.
 		if test $_bk_loop_RET -eq $BK_DISKLABELNOTFOUND
 		then
-			# no error, normal use of disks, disk is not present, maybe present at next main loop
-			dlog "HD with label: '$_disk_displayname' not found ..." 
+			# no error,disk is not present, maybe present at next main loop
+			dlog "!! = HD with label: '$_disk_displayname' not found ..." 
 		else
+	# 4.
 			if test $_bk_loop_RET -eq $BK_DISKNOTMOUNTED
 			then
-				dlog "warning: disk '$_disk' not mounted, error: BK_DISKNOTMOUNTED ($BK_DISKNOTMOUNTED)"
+				dlog "!! = warning: disk '$_disk' not mounted, error: BK_DISKNOTMOUNTED ($BK_DISKNOTMOUNTED)"
 			else
+	# 6.
 				if test $_bk_loop_RET -eq $BK_DISK_IS_NOT_SET_IN_CONF
 				then
-					dlog "disk '$_disk' not set in snapshot root"
+					dlog "!! = disk '$_disk' not set in snapshot root"
 				else
-					
-					if test $_bk_loop_RET -ne 0 
+	# 7. 
+					if test $_bk_loop_RET -eq $BK_NOINTERVALSET 
 					then
-						dlog "unknown error: '_bk_loop_RET' nach loop: $_bk_loop_RET"
+						dlog "!! 'disk_project' key not found in array a_interval"
+					else
+	# 8.
+						if test $_bk_loop_RET -eq $BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE 
+						then
+							dlog "!! label '$_disk' not found in array a_projects"
+						else
+	# 3. BK_DISKLABELNOTGIVEN 		- disk label from caller is empty
+	# 5. BK_DISKNOTUNMOUNTED		- disk could not be unmounted
+	# 9. BK_ARRAYSNOK			- property arrays have errors
+	# 10. BK_MOUNTDIRTNOTEXIST   		- mount folder for backup disk is not present in '/mnt'
+	# 11. BK_RSYNCFAILS			- rsync error
+	# 12. BK_ROTATE_FAILS			- rotate error
+	# 13. BK_SUCCESS			- all was ok
+							if test $_bk_loop_RET -ne 0 
+							then
+								dlog "!! = unknown error: '_bk_loop_RET' nach loop: $_bk_loop_RET"
+							fi
+						fi
 					fi
 				fi
 			fi
@@ -755,18 +784,26 @@ function call_bk_loop {
 
 	# write a message to error.log
 	# RET is unchanged
-	# exit BK_NOINTERVALSET	    	- no backup time inteval configured in 'cfg.projects'
-	# exit BK_MOUNTDIRTNOTEXIST   	- mount folder for backup disk is not present in '/mnt'
-	# exit BK_DISKNOTUNMOUNTED    	- ddisk could not be unmounted
+	# 1. BK_DISKLABELNOTFOUND 			- HD not found, no error
+	# 2. BK_DISKNOTMOUNTED				- warning: disk not mounted
+	# 3. BK_DISK_IS_NOT_SET_IN_CONF    		- ddisk not set in shspshot root
+	# 4. BK_NOINTERVALSET	    			- no backup time inteval configured in 'cfg.projects'
+	# 5. BK_MOUNTDIRTNOTEXIST   			- mount folder for backup disk is not present in '/mnt'
+	# 6. BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE		- label not found in array a_projects
+
+	# 4.
 	if test  $_bk_loop_RET -eq $BK_NOINTERVALSET 
 	then
 		_msg="for one project in '$_disk_displayname' time interval is not set"
 	fi
+	# 5.
 	if test $_bk_loop_RET -eq $BK_MOUNTDIRTNOTEXIST
 	then
-		local mount_targetdisk=$( targetdisk $_disk )
+		targetdisk1 "$_disk" 
+		local mount_targetdisk=${targetdisk1returnvalue}
 		_msg="mountpoint for HD with label: '$_disk_displayname' not found: '/mnt/$mount_targetdisk' "
 	fi
+	# 2.
 	if test ${_bk_loop_RET} -eq $BK_DISKNOTUNMOUNTED 
 	then
 		_msg="HD with label: '$_disk_displayname' could not be unmounted" 
@@ -775,6 +812,7 @@ function call_bk_loop {
 
 	# set PROJECTERROR to 'true', write message to error.log
 	# set RET to BK_SUCCESS
+
 	# exit BK_RSYNCFAILS		- rsync error
 	# exit BK_DISK_IS_NOT_SET_IN_CONF	disk is not set in conf
 	# exit BK_ROTATE_FAILS		- rotate error
@@ -787,7 +825,6 @@ function call_bk_loop {
 	if test  ${_bk_loop_RET} -eq $BK_DISK_IS_NOT_SET_IN_CONF  
 	then
 		_msg="disk '$_disk_displayname' is not set in snapshot root"
-		dlog "msg: $_msg"
 		_PROJECTERROR="true"
 		_bk_loop_RET=$BK_SUCCESS
 	fi
@@ -810,9 +847,11 @@ function call_bk_loop {
 	then
 		if test  "$_PROJECTERROR" = "true" 
 		then
-			dlog "'$_disk_displayname' done, min. one project has rsync errors, see log"
+			dlog ""
+			dlog "--- '$_disk_displayname' done, one or more projects have rsync errors, see log"
 		else
-			dlog "'$_disk_displayname' successfully done"
+			dlog ""
+			dlog "--- '$_disk_displayname' successfully done"
 		fi
 
 		# defined in  scr_filenames.sh
@@ -855,8 +894,7 @@ function call_bk_loop {
 		fi
 	fi
 
-	dlog "= disk: '$_disk_displayname' done ="
-	dlog "=="
+#	dlog "= disk: '$_disk_displayname' done ="
 }
 
 
@@ -917,10 +955,11 @@ function wait_until_full_hour {
 	else
 		dlog "${text_marker_waiting}, next check at ${_nextcheck}, loop: $_loopcounter,  stop backup with './stop.sh'"
 	fi
+
 	# display message and wait
 	# lastlogline, this is last line of log, if in wait state
 	# is not in global waittime interval, check minute loop used
-	# default = 0
+	# bv_test_use_minute_loop:  default = 0
 	if [ $bv_test_use_minute_loop -eq 1 ]
 	then
 		# 'test_use_minute'_loop is set
@@ -951,12 +990,12 @@ function wait_until_full_hour {
 	        # wait until next full hour
 		# skipped, if 'test_check_looptimes' -eq 0
 
-		# stop is checked here
 		tlog "wait 1 hour"
 		#dlog "wait 1 hour", # don't uncomment this line, 'is_stopped.sh' uses last line, and fails
 		#  default = 1
 		if [ $bv_test_check_looptimes -eq 1 ]
 		then
+			# stop is checked here
 			loop_to_full_next_hour
 		fi
 	fi
@@ -1012,7 +1051,6 @@ function wait_until_end_of_global_waittime {
 		then
 			_count=0
 			dlog "$text_marker ${text_wait_interval_reached}, time $(date +%H:%M:%S), wait until $_wend10"
-			#dlog "$text_marker ${text_wait_interval_reached}, time $(date +%H:%M:%S), wait until $_wend"
 		fi
 		_count=$(( _count+1 ))
 
@@ -1057,10 +1095,19 @@ function wait_until_end {
 ###########################################################################################
 
 
-dlog "=== disks start ==="
+dlog "--- disks start"
 tlog "start"
 
 init_cfg_variables
+readonly lv_init_cfg_variables_RET=$?
+if [ $lv_init_cfg_variables_RET -eq $BK_FATAL ]
+then
+	dlog "!!  FATAL ERROR in disks init"
+	exit $BK_FATAL
+fi
+
+
+
 init_local_variables
 
 check_stop  "at start of loop through disklist (bk_disks.sh)"
@@ -1068,12 +1115,13 @@ check_stop  "at start of loop through disklist (bk_disks.sh)"
 
 
 dlog ""
-dlog "show all disks, connected at backup host '$lv_hostname' "
+dlog "--- backupdisks, connected at host '$lv_hostname' "
 list_connected_disks_by_uuid
 
 replace_disknames_with_targetdisks
 
-dlog "check all projects in disks: '$lv_disklist'"
+dlog ""
+dlog "--- check all projects in disks: '$lv_disklist'"
 dlog ""
 
 # loop disk list
@@ -1083,30 +1131,39 @@ tlog "execute list: $cfg_disklist"
 call_bk_loops
 
 # end loop disk list
-dlog ""
-dlog "-- end disk list --"
+#dlog ""
+#dlog "--- end disk list"
 dlog ""
 tlog "end disk list"
-
+if test -f "$bv_tracefile"
+then
+	rm "$bv_tracefile"
+fi
 
 successlog_send
 
 # SECONDS, bash has time after start of module in seconds
-show_used_seconds
+dlog "--- used time: $SECONDS seconds"
 
 copy_executedprojects_from_loop_to_disks
 
 
-
-readonly lv_loopcounter=$(  get_runningnumber )
-readonly lv_loopmsg="loop: $lv_loopcounter, disk and projects: $lv_executedprojects" 
-dlog "$lv_loopmsg "
-
+dlog "--- end loop: $( get_runningnumber )" 
 
 # end full backup loop
 
 dlog ""
 
+
+# shell script, executed at start of disk
+# execute_main_begin is in bk_main.sh, line 527
+execute_main_end
+readonly lv_exec_end_RET=$?
+if [ $lv_exec_end_RET -gt 0 ]
+then
+	dlog "execute_main_end: RET: $lv_exec_end_RET"
+	exit $BK_MAIN_END_FAILED
+fi
 
 # check for stop with 'bv_test_execute_once'
 if [ $bv_test_execute_once -eq 1 ]
@@ -1115,16 +1172,7 @@ then
 	dlog "'execute once' set, stop loop, max count: '$bv_test_do_once_count'"
 	exit $BK_EXECONCESTOPPED
 fi
-# shell script, executed at start of disk
-# execute_main_begin is in bk_main.sh, line 527
 
-execute_main_end
-lv_exec_end_RET=$?
-if [ $lv_exec_end_RET -gt 0 ]
-then
-	dlog "execute_main_end: RET: $lv_exec_end_RET"
-	exit $BK_MAIN_END_FAILED
-fi
 
 wait_until_end
 
@@ -1141,7 +1189,7 @@ exit $BK_NORMALDISKLOOPEND
 # test messages after call of loop
 
 
-: << test_messages
+: << "test_messages"
 	./bk_loop.sh "$_disk"
 
 		msg="for one project in '$_targetdisk' time interval is not set"
@@ -1165,15 +1213,15 @@ echo "$msg"
 echo "$msg"
 			msg="'$_targetdisk' successfully done"
 echo "$msg"
-			msg="'$_targetdisk' no project has timelimit reached, wait for next loop"
+#			msg="'$_targetdisk' no project has timelimit reached, wait for next loop"
 echo "$msg"
-				msg="'$_targetdisk' is not connected with the server"
+#				msg="'$_targetdisk' is not connected with the server"
 echo "$msg"
-				msg="'$_targetdisk' returns with error: '$_RET', see log"
+#				msg="'$_targetdisk' returns with error: '$_RET', see log"
 echo "$msg"
 test_messages
 
-: << bk_disks_ablauf
+: << "bk_disks_ablauf"
 
      list_connected_disks_by_uuid
        for each disk: call bk_loops
@@ -1182,10 +1230,9 @@ test_messages
      wait until full hour, 
      back to bk:main
 
-: << bk_disks_ablauf
+bk_disks_ablauf
 
 
 # EOF
-
 
 
