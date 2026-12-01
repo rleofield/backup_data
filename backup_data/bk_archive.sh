@@ -1,4 +1,5 @@
 #!/bin/bash
+# edited
 
 # file: bk_archive.sh
 # bk_version 26.04.1
