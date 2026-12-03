@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # file: bk_main.sh
-# bk_version  26.05.1
+# bk_version  26.11.1
 
 # Copyright (C) 2017-2026 Richard Albrecht
 # www.rleofield.de
@@ -204,6 +204,12 @@ function clear_internalerrors_list {
 	dlog ""
 }
 
+function clear_test_do_once_count {
+	if [ -f $bv_do_once_count ]
+	then
+		rm $bv_do_once_count
+	fi
+}
 
 function shatestfile(){
 	local _file1=$1
@@ -222,6 +228,7 @@ function shatestfile(){
 
 function shatestfiles(){
 	local _testfile=$1
+	local silent=$2
 	local _shatestfiles_RET=0
 	local oldifs=$IFS
 	IFS=' '
@@ -235,7 +242,10 @@ function shatestfiles(){
 			local RET=$?
 			if [ $RET -eq 0 ]
 			then
-				dlog "  '$_file' is ok"
+				if [[ $silent != "silent" ]]
+				then
+					dlog "  '$_file' is ok"
+				fi
 			else
 				_shatestfiles_RET=1
 			fi
@@ -250,24 +260,35 @@ function shatestfiles(){
 
 
 function shatest(){
+	local silent=$1
 	if [ -f "sha256sum.txt" ]
 	then
-		dlog " ==  test sha256sums"
-		shatestfiles sha256sum.txt
+		if [[ $silent != "silent" ]]
+		then
+			dlog " ==  test sha256sums"
+		fi
+		shatestfiles sha256sum.txt $silent
 		_shatestfiles_RET=$?
 		if [ ${_shatestfiles_RET} -gt 0  ]
 		then
 			dlog "sha256sum check fails"
 			dlog "create new 'sha256sum.txt' by call of './get_sha256.sh'"
 			dlog "start again with './start_backup.sh'"
+			touch stop
+			dlog "  stop via sha256 test is set, backup stops at next chance"
 			exit 0
 		else
-			dlog "  sha256sum check ok"
+			if [[ $silent != "silent" ]]
+			then
+				dlog "  sha256sum check ok"
+			fi
 		fi
 	else
 		dlog "sha256sum check fails, file 'sha256sum.txt' is missing"
 		dlog "create new file 'sha256sum.txt' by call of './get_sha256.sh'"
 		dlog "start again with './start_backup.sh'"
+		touch stop
+		dlog "  stop via sha256 test is set, backup stops at next chance"
 		exit 0
 	fi
 }
@@ -275,7 +296,9 @@ function shatest(){
 
 function list_test_flags(){
 	dlog " ==  list test flags and variables"
+	# max_last_date. set in cfg.projects
 	dlog "   maxlast date:                             $max_last_date"
+
 	dlog "   maxfillbackupdiskpercent (70):            $bv_maxfillbackupdiskpercent"
 	dlog "   no_check_disk_done (0):                   $bv_test_no_check_disk_done"
 	dlog "   check_looptimes (1):                      $bv_test_check_looptimes"
@@ -286,6 +309,7 @@ function list_test_flags(){
 	dlog "   test_short_minute_loop_seconds_10 (0):    $bv_test_short_minute_loop_seconds_10"
 	dlog "   test_minute_loop_duration (2):            $bv_test_minute_loop_duration"
 	dlog "   daily_rotate (1):                         $bv_daily_rotate"
+	dlog ""
 }
 
 
@@ -314,6 +338,7 @@ function check_configuration_folders(){
 			exit 1
 		fi
 	done
+	dlog ""
 }
 
 
@@ -376,6 +401,7 @@ function check_ssh_config(){
 	then
 		return 1
 	fi
+	return 0
 }
 
 
@@ -390,21 +416,20 @@ function rotate_logs(){
 
 		if [ $bv_daily_rotate -eq 1 ]
 		then
+			# trace file isn't used
 			dlog "rotate log to '$_oldlogdir'"
 			mkdir $_oldlogdir
 			mv aa_* $_oldlogdir
 			mv rr_* $_oldlogdir
 			mv $bv_logfile $_oldlogdir
-#			mv $bv_errorlog $_oldlogdir
-			mv $bv_tracefile $_oldlogdir
+			#mv $bv_tracefile $_oldlogdir
 			if [ -f label_not_found.log ]
 			then
 				mv label_not_found.log "$_oldlogdir"
 			fi
 			# create new, empty files
 			touch $bv_logfile
-#			touch $bv_errorlog
-			touch $bv_tracefile
+			#touch $bv_tracefile
 			dlog "log rotated to '$_oldlogdir'"
 
 			# date: year month 01
@@ -425,9 +450,10 @@ function rotate_logs(){
 # increment counter, if all disk are executed 
 function increment_loop_counter {
 	# increment counter after main_loop.sh and before exit
-	local _counter=$( get_loopcounter )
+	local _loopcounter=$( get_loopcounter )
+	local _counter=$_loopcounter
 	_counter=$(( _counter + 1 ))
-
+	
 	# max is MAX_INT = 9223372036854775807
 	# wraps at 99.999 = 100.000 loops
 	# normally not more than 100.000 loops are used in rsnapshot
@@ -437,14 +463,37 @@ function increment_loop_counter {
 		_counter=0
 	fi
 	# write back to 'loop_counter.log'
-	echo "loop counter: $_counter" > loop_counter.log
+	echo "loop counter: $_counter" > $bv_loopcounter
 }
+
+# increment counter, if all disks are executed 
+function increment_do_once_count {
+	# increment counter after main_loop.sh and before exit
+	if [ ! -f $bv_do_once_count ]
+	then
+		echo "00000" > $bv_do_once_count	
+	fi
+	local _counter=$( get_do_once_count )
+	_counter=$(( _counter + 1 ))
+	
+	# max is MAX_INT = 9223372036854775807
+	# wraps at 99.999 = 100.000 loops
+	# normally not more than 100.000 loops are used in rsnapshot
+	# see './show_config.sh | g -e total -e Project'
+	if (( _counter > 99999 ))
+	then
+		_counter=0
+	fi
+	# write back to 'loop_counter.log'
+	echo "$_counter" > $bv_do_once_count
+}
+
 
 
 function set_lock(){
 	local _runningnumber=$( get_runningnumber )
 	local _lock_date=`date +%Y%m%d-%H%M%S`
-	dlog "${_lock_date}: create file '$lv_lockfilename'"
+#	dlog "${_lock_date}: create file '$lv_lockfilename'"
 	touch $lv_lockfilename
 	echo "$_runningnumber" > $lv_lockfilename
 }
@@ -454,8 +503,8 @@ function release_lock(){
 	if [ -f $lv_lockfilename ]
 	then
 		local _release_date=`date +%Y%m%d-%H%M%S`
-		#echo "$_release_date: remove file '$lv_lockfilename'"
-		dlog "$_release_date: remove file '$lv_lockfilename'"
+		echo "$_release_date: remove file '$lv_lockfilename'"
+		#dlog "$_release_date: remove file '$lv_lockfilename'"
 		rm $lv_lockfilename
 	fi
 }
@@ -473,12 +522,15 @@ clear_internalerrors_list
 
 # if fails, create sha file manually, if needed
 # sha256sum.sh generates sha256sum.txt
-shatest
+shatest "print"
 dlog ""
 list_test_flags
 
 # check folder for rsnapshot configuration files
 check_configuration_folders
+
+# remove file for do_once_count number
+clear_test_do_once_count
 
 # check_existence_of_arrays_in_cfg
 #  is in scr_log.sh
@@ -491,7 +543,6 @@ then
 fi
 dlog ""
 
-
 # check ssh values in cfg.ssh_login
 dlog " ==  check ssh configuration to send success messages"
 if ! check_ssh_config
@@ -499,8 +550,8 @@ then
 	exit 1
 fi
 
-# loop, until 'bk_disks.sh' returns  not '$BK_NORMALDISKLOOPEND'
-do_once_counter=0
+# loop, until 'bk_disks.sh' returns not '$BK_NORMALDISKLOOPEND'
+_do_once_counter=0
 
 # start of main loop
 # runs, until stop.sh ist executed
@@ -508,16 +559,22 @@ while true
 do
 	dlog "" 
 	_runningnumber=$( get_runningnumber )
+	_do_once_count=$( get_formatted_do_once_count )
 	# _runningnumber is incremented at loop end in 'increment_loop_counter'
 
 	tlog "counter $_runningnumber"
 	dlog " ===== start main loop ($_runningnumber) =====" 
+	dlog " ===== start main loop ($_do_once_count ) i do once =====" 
 	dlog " ===   version: $bv_version   ==="
 	_hostname="$(hostname)"
 	dlog " ===   hostname: $_hostname   ==="
 	_loop_date=`date +%Y%m%d-%H%M%S`
 
 	echo " == start new loop '$_runningnumber', $_loop_date ==" 
+
+
+	shatest "silent"
+
 	# rotate log
 	rotate_logs
 
@@ -563,7 +620,12 @@ do
 
 	# increment counter 
 	increment_loop_counter
+	if [ $bv_test_do_once_count -gt 0 ]
+	then
+		increment_do_once_count
+	fi
 	_runningnumber=$( get_runningnumber )
+	_do_once_count=$( get_formatted_do_once_count )
 
 
 #       RET = EXECONCESTOPPED,    if stop ist executed by 'test_execute_once' = 1
@@ -599,6 +661,12 @@ do
 	sleep 0.5
 
 
+	if [ $dRET -eq $BK_FATAL ]
+	then
+		dlog "!!  FATAL ERROR "
+		dlog "!!  exit 1 "
+		exit 1
+	fi
 	if [ $dRET -eq $BK_DLOG_CC_LOGNAME_NOT_SET ]
 	then
 		echo "dlog cc_logname not set"
@@ -672,18 +740,27 @@ do
 		# check, if _'test_do_once_count' is set
 		if [ $bv_test_do_once_count -gt 0 ]
 		then
-			# increment 'do_once_counter' and check nr of counts
-			((do_once_counter=do_once_counter+1))
-			dlog "do_once_counter = $do_once_counter"
-			if [ $do_once_counter -lt $bv_test_do_once_count ]
+			# increment '_do_once_counter' and check nr of counts
+			((_do_once_counter=_do_once_counter+1))
+			dlog " loop"
+			dlog " loop, do_once_counter = $_do_once_counter, max: $bv_test_do_once_count ) "
+			dlog " loop"
+			if [ $_do_once_counter -lt $bv_test_do_once_count ]
 			then
 				# 'test_do_once_count' is not reached, start new loop
-				dlog "$text_marker_test_counter, 'test_do_once_count' loops not reached, '$do_once_counter -lt $bv_test_do_once_count' "
-				sleep 5
+				
+				# text_marker_test_counter="--- test with counter is running ---"	
+				dlog "$text_marker_test_counter, 'test_do_once_count' loops not reached, '$_do_once_counter -lt $bv_test_do_once_count' "
+				sleep 1
 				# goto end of loop
 			else
 				# 'test_do_once_count' is reached, exit
-				dlog "$text_do_once_count_reached, '$do_once_counter -eq $bv_test_do_once_count' "
+				
+				# text_marker_stop="--- stopped ---"
+				# text_do_once_count_reached="$text_marker_stop, end, bv_test_do_once_count loops reached"
+
+				dlog "$text_do_once_count_reached, '$_do_once_counter -eq $bv_test_do_once_count' "
+				
 				# sync vor exit 1, 'test_do_once_count'
 				sync
 				exit 1
@@ -725,7 +802,7 @@ exit 0
 
 ##############################
 
-: << bk_main_ablauf
+: << "bk_main_ablauf"
 
      some checks 
      start_message
@@ -749,6 +826,5 @@ exit 0
 bk_main_ablauf
 
 # EOF
-
 
 
