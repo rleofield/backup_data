@@ -1,6 +1,6 @@
 # file: scr_filenames.sh
 
-# bk_version 26.04.1
+# bk_version  26.07.1
 # included with 'source'
 
 
@@ -79,4 +79,3 @@ readonly bv_executedprojectsfile="tempfile_executedprojects.txt"
 
 
 # EOF
-
