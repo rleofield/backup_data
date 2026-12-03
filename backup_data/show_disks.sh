@@ -2,7 +2,7 @@
 
 
 # file: show_disks.sh
-# bk_version 26.01.1
+# bk_version 26.09.1
 
 # Copyright (C) 2017-2026 Richard Albrecht
 # www.rleofield.de
@@ -79,7 +79,8 @@ function check_disk_label {
         local _LABEL=$1
         # 0 = success
         # 1 = error
-	local _targetdisk=$( targetdisk $_LABEL )
+	targetdisk1 "$_LABEL" 
+	local _targetdisk=${targetdisk1returnvalue}
 
         local uuid=$( cat "uuid.txt" | gawk 'sub(/^ */, "")' | grep -w "^$_targetdisk" | gawk '{print $2}' )
 #	local uuid=$( gawk -v pattern="$_LABEL" '$1 ~ pattern  {print $NF}' uuid.txt )
@@ -91,6 +92,25 @@ function check_disk_label {
         fi
         return 1
 }
+lv_diskfreespace_with_unit="5T"
+lv_diskfreespace="5"
+lv_usedspacepercent="5"
+
+
+# reads
+#  lv_diskfreespace_with_unit
+#  lv_diskfreespace
+#  lv_usedspacepercent
+function refresh_free_space {
+	local _mountpoint=$1
+	lv_diskfreespace_with_unit=$(  findmnt -D -M $_mountpoint  -nl |  gawk '{print $5}' )
+	# result
+	# 1                 2            3     4     5      6
+	# /dev/mapper/gruen /mnt/gruen   3.7T  293G  3.4T   8%
+        #                                            ^
+	lv_diskfreespace=$( echo "$lv_diskfreespace_with_unit" | sed 's/.\{1\}$//' )
+	lv_usedspacepercent=$( findmnt  -lo use% --mountpoint $_mountpoint -nl | sed 's/.\{1\}$//' )
+}
 
 
 
@@ -99,21 +119,31 @@ sddatelog "== Liste der verbundenen Disks == "
 sddatelog "= Disks: '$bv_disklist' = "
 for _disk in $bv_disklist
 do
-        LABEL=$_disk
+        #LABEL=$_disk
         check_disk_label $_disk
         goodlink=$?
-	_targetdisk=$( targetdisk $LABEL )
-
-        RET="disk: '$_targetdisk' "
+	_targetdisk_display_name="${_disk}"
+	targetdisk1returnvalue=$_targetdisk_display_name
+	targetdisk1 "$_disk" 
+	_targetdisk=${targetdisk1returnvalue}
+	if [ $_targetdisk != $_disk ]
+	then
+		_targetdisk_display_name="${_disk}(${_targetdisk})"
+	fi
+        RET="disk: '$_targetdisk_display_name' "
         if [ $goodlink -ne 0 ]
         then
 		
                 RET="${RET} ist nicht verbunden"
 		#aw="awk '{ print $1 }'"
+#echo "find $bv_oldlogsfolder -name 'cc_log*' | grep -v save | xargs grep $_disk | grep 'is mounted' | sort | gawk '{ print \$1 }'| cut -d '/' -f 3 | tail -f -n1" 
 		F=$( find $bv_oldlogsfolder -name "cc_log*" | grep -v save | xargs grep $_disk | grep 'is mounted' | sort | gawk '{ print $1 }'| cut -d '/' -f 3 | tail -f -n1 )
         	sddatelog "$RET, letztes Backup war: $F "
         else
                 RET="${RET} ist verbunden"
+#		df1=$( df  --output=source,target,size,used,avail,pcent  -h)
+#		echo $df1
+#		echo $df1 | grep $_targetdisk | tr -s ' ' | cut -d' ' -f3,4,5
         	sddatelog "$RET"
 		
         fi
@@ -126,7 +156,6 @@ exit 0
 
 
 # EOF
-
 
 
 
