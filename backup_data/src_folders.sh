@@ -1,6 +1,6 @@
 # file: src_folders.sh
 
-# bk_version 26.04.1
+# bk_version 26.07.1
 # included with 'source'
 
 # Copyright (C) 2017-2026 Richard Albrecht
