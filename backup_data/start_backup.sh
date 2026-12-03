@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # file: start_backup.sh
-# bk_version  26.05.1
+# bk_version  26.11.1
 
 
 # Copyright (C) 2017-2026 Richard Albrecht
@@ -30,7 +30,7 @@
 
 readonly callfilename=$(basename "$0")
 
-readonly bv_version="26.05.1"
+readonly bv_version="26.11.1"
 
 
 readonly lv_lockfilename="main_lock"
@@ -52,7 +52,7 @@ fi
 
 readonly rlf_backup_data_rc="rlf_backup_data.rc"
 
-if [ ! -f /etc/$rlf_backup_data_rc ]
+if [[ ! -f /etc/$rlf_backup_data_rc ]]
 then
 	echo "'/etc/$rlf_backup_data_rc' not found, exit "	
 	echo "create file '/etc/$rlf_backup_data_rc' with used working folder"
@@ -156,4 +156,3 @@ exit 0
 
 
 # EOF
-
