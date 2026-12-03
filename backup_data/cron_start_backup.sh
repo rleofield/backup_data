@@ -2,7 +2,7 @@
 
 # file: cron_start_backup.sh
 
-# bk_version  26.05.1
+# bk_version  26.11.1
 
 # Copyright (C) 2017-2026 Richard Albrecht
 # www.rleofield.de
@@ -34,6 +34,9 @@
 # waits 5 minutes 
 
 # removes main_lock, if exist
+# is now in bk_main.sh, 144
+#     function check_main_lock
+
 # do not start manually
 
 # create log folder in /var/lo  for cron logfiles
@@ -43,7 +46,7 @@ then
 fi
 
 
-readonly bv_version="26.05.1"
+readonly bv_version="26.11.1"
 
 
 readonly callfilename=$(basename "$0")
@@ -181,5 +184,4 @@ exit 0
 
 
 # EOF
-
 
