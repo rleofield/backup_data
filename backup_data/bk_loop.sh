@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # file: bk_loop.sh
-# bk_version  26.05.1
+# bk_version  26.11.1
 
 # Copyright (C) 2017-2026 Richard Albrecht
 # www.rleofield.de
@@ -111,12 +111,6 @@ function init_local_variables() {
 
 	readonly lv_notifysendlog="tempnotifysend.log"
 
-	# uppercase, local constants
-	readonly lc_PROJECT_DONE_REACHED=$BK_PROJECT_DONE_REACHED
-	readonly lc_PROJECT_DONE_NOT_REACHED=$BK_PROJECT_DONE_NOT_REACHED
-	readonly lc_PROJECT_DONE_WAITINTERVAL_REACHED=$BK_PROJECT_DONE_WAITINTERVAL_REACHED
-	readonly lc_ASSOCIATIVE_ARRAY_NOT_EXISTS="$BK_ASSOCIATIVE_ARRAY_NOT_EXISTS"
-
 	lv_return_project_loop="$BK_SUCCESS"
 
 	readonly lv_min_wait_for_next_loop=60
@@ -142,7 +136,6 @@ function init_local_variables() {
 	# set in cfg-projects
 	# readonly max_last_date="yyyy-mm-ddThh:mm"
 	readonly lv_max_last_date=$max_last_date
-
 }
 
 
@@ -151,16 +144,18 @@ function get_targetdisk {
 	# get targetdisk from label
 	# configured in cfg.projects
 	# must be used in snapshot_root
-	readonly lv_targetdisk=$( targetdisk "$lv_disklabel" )
+	targetdisk1 "$lv_disklabel" 
+	readonly lv_targetdisk=${targetdisk1returnvalue}
 	lv_label_displayname="$lv_disklabel"
 	if [ "$lv_disklabel" != "$lv_targetdisk" ]
 	then
 		lv_label_displayname="$lv_disklabel ($lv_targetdisk)"
 	fi
-	dlog "lookup targetdisk: '$lv_label_displayname'"
+	#dlog "lookup targetdisk: '$lv_label_displayname'"
 	
 	# changed later to media mount, if lc_use_mediamount=0,  = use 
 	# check for folder 'marker' at mounted backup disk
+	# use targetdeisk
 	lv_mountpoint="/mnt/$lv_targetdisk"
 	lv_markerfolder="$lv_mountpoint/marker"
 }
@@ -186,7 +181,7 @@ function get_projectwaittimeinterval {
 	if [ ! $_array_RET ]
 	then
 		dlog "'a_waittime' array doesn't exist "
-		return $lc_ASSOCIATIVE_ARRAY_NOT_EXISTS
+		return $BK_ASSOCIATIVE_ARRAY_NOT_EXISTS
 	fi
 # 	array 'a_waittime' exists, check, if length > 0
 	array_length=${#a_waittime[@]}
@@ -195,10 +190,12 @@ function get_projectwaittimeinterval {
 #		array 'a_waittime' exists and has length > 0, check, if projekt key is inside
 		associative_array_has_value "a_waittime" "$_lpkey"
 		local _array_RET1=$?
+		# BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE
+		# BK_ASSOCIATIVE_ARRAY_HAS_VALUE
 #		dlog "associative_array_has_value ret  '$ret'"
-		if [ $_array_RET1 -eq 0 ]
+		if [ $_array_RET1 -eq $BK_ASSOCIATIVE_ARRAY_HAS_VALUE ]
 		then
-# 			array 'a_waittime' exists and has length > 0 and has project key is inside
+# 			array 'a_waittime' exists and has length > 0 and has project key
 #			get the value	
 #			value is an array
 #  			for example '08-10'
@@ -218,9 +215,10 @@ function get_projectwaittimeinterval {
 	return $BK_SUCCESS
 }
 
-
+# returns values of a_properties by label
+# return "", if entry doesn't exist
 function get_project_properties {
-	local _lpkey=$1
+	local _label=$1
 	local _value=""
 	is_associative_array_ok "a_properties"
 	ret=$?
@@ -235,13 +233,17 @@ function get_project_properties {
 	then
 
 #		dlog "associative_array_has_value 'a_properties' '$_lpkey'"
-		associative_array_has_value "a_properties" "$_lpkey"
+		associative_array_has_value "a_properties" "$_label"
 		ret=$?
+		# BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE
+		# BK_ASSOCIATIVE_ARRAY_HAS_VALUE
 #		dlog "associative_array_has_value ret  '$ret'"
-		if [ $ret -eq 0 ]
+		if [ $ret -eq $BK_ASSOCIATIVE_ARRAY_HAS_VALUE ]
 		then
-			_value=${a_properties[${_lpkey}]}
-#		dlog "value $_value"
+			_value=${a_properties[${_label}]}
+#			dlog "value $_value"
+		#else
+		#	dlog "'a_properties' value for $_label doesn't exist "
 		fi
 	fi
 	echo $_value
@@ -333,6 +335,14 @@ function encode_minutes {
 
 }
 
+# return 
+#  minutes, if hours and days = 0
+#  hours,   if days = 0
+#  or days
+# returns
+#  Minuten, if hours and days = 0
+#  Stunden:Minuten,   if days = 0
+#  or Tagen:Stunden:Minuten
 function encode_diff_unit {
 
         # testday is in minutes
@@ -359,10 +369,22 @@ function encode_diff_unit {
                 ret="days"
         fi
 
-        local _state="$ret"
-        echo "$_state"
+	local diff_unit=$ret
+	local printable_diff_unit="nichts"
+	if test $diff_unit = "minutes" 
+	then
+		printable_diff_unit="Minuten"
+	fi
+	if test $diff_unit = "hours" 
+	then
+		printable_diff_unit="Stunden:Minuten"
+	fi
+	if test $diff_unit = "days" 
+	then
+		printable_diff_unit="Tagen:Stunden:Minuten"
+	fi
+	echo "$printable_diff_unit"
 }
-
 
 
 # use targetdisk to find in list 'uuid.txt' in backup folder
@@ -372,7 +394,10 @@ function get_disk_uuid {
 	then
 #		https://unix.stackexchange.com/questions/60994/how-to-grep-lines-which-does-not-begin-with-or
 #		How to grep lines which does not begin with “#” or “;”
-#		local uuid=$( cat "uuid.txt" | grep  '^[[:blank:]]*[^[:blank:]#;]'  |  grep -w $_disk_label | awk '{print $2}' )
+#		local uuid=$( cat "uuid.txt" | 
+#			grep  '^[[:blank:]]*[^[:blank:]#;]'  |  
+#			grep -w $_disk_label | 
+#			awk '{print $2}' )
 
 #		skip lines with '#' at start of line and print second entry
 		_uuid=$( cat "uuid.txt" | grep -v '#' | grep -w "$lv_targetdisk" | gawk '{print $2}' )
@@ -389,50 +414,29 @@ function get_disk_uuid {
 }
 
 
-# parameter: disklabel or targetdisk, if used
-# 0 = success
-# 1 = error, disk not in uuid list
-function check_disk_uuid {
-	# uses targetdisk
-	local _uuid=$( get_disk_uuid )
-
-#	test, if symbolic link exists
-	if test -L "/dev/disk/by-uuid/$_uuid"
-	then
-		return 0
-	fi
-	return 1
-}
-
-
 function lookup_disk_by_uuid {
 	# test, if uuid of disk is in device list:  /dev/disk/by-uuid
 	# get from 'uuid.txt' and look up in device list 
-	#dlog "-- UUID check: is HD '$lv_label_displayname' connected to the PC?" 
 
-	# call 'check_disk_uuid'
-	check_disk_uuid 
-	local _uuid_RET=$?
-	local _goodlink=$_uuid_RET
-
-	#dlog "after check_disk_uuid: $lv_disklabel "
-	# get_disk_uuid must be successful
 	lv_disk_uuid=$( get_disk_uuid )
-
-	# disk must be in /dev/disk/by-uuid
-	# a USB disk must be connected
-	# mount is not necessary here, is checked and done later
+	
+	# USB disk must be connected
+	local _goodlink=1
+	if test -L "/dev/disk/by-uuid/$lv_disk_uuid"
+	then
+		_goodlink=0
+	fi
 
 	if [[ $_goodlink -eq 0 ]]
 	then
 		# disk with label and uuid found in device list
-		dlog "-- UUID check: disk '$lv_label_displayname' " 
-		dlog "-- UUID '$lv_disk_uuid' found in /dev/disk/by-uuid" 
+		dlog "-- disk '$lv_label_displayname' found in UUID table"
 		tlog "disk '$lv_label_displayname' with UUID '$lv_disk_uuid' found" 
 	else
-		dlog "-- UUID check: disk '$lv_label_displayname'" 
-		dlog "-- UUID '$lv_disk_uuid' not found" 
+		dlog "!! UUID check: disk '$lv_label_displayname'" 
+		dlog "!! UUID '$lv_disk_uuid' not found" 
 	fi
+	return $_goodlink
 }
 
 
@@ -442,13 +446,14 @@ function lookup_disk_by_uuid {
 #    hh:mm 
 #    mm 
 # return:    minutes
-function decode_programmed_diff_local {
-	local _interval=$1
+function decode_programmed_diff {
+
+	local _lpkey=$1
 	local _oldifs=$IFS
 	IFS=':'
 
-	# split into array
-	local _array=(${_interval})
+	# split to array
+	local _array=(${a_interval[${_lpkey}]})
 	local _length=${#_array[@]}
 
 	IFS=$_oldifs
@@ -456,28 +461,26 @@ function decode_programmed_diff_local {
 	# use num# = use base 10,  to prevent interpretation as octal numbers.
 
         # mm=minutes only
+        # _length -eq "1"
         local _result_minutes=10#${_array[0]}
-	local _hours=0
-	local _minutes=0
-	local _days=0
 
         if test $_length -eq "2"
         then
                 # is hh:mm=hours:minutes
-                _hours=10#${_array[0]}
-                _minutes=10#${_array[1]}
+                local _hours=10#${_array[0]}
+                local _minutes=10#${_array[1]}
                 _result_minutes=$(( ( ${_hours} * 60 ) + ${_minutes} ))
         fi
         if test $_length -eq "3"
         then
 		# is dd:hh:mm  - length 3
 		# = days:hours:minutes
-		_days=10#${_array[0]}
-		_hours=10#${_array[1]}
-		_minutes=10#${_array[2]}
+		local _days=10#${_array[0]}
+		local _hours=10#${_array[1]}
+		local _minutes=10#${_array[2]}
 		_result_minutes=$(( ( ( ${_days} * 24 )  * 60 + ${_hours} * 60  ) + ${_minutes} ))
 	fi
-
+	
 	echo $_result_minutes
 
 }
@@ -490,18 +493,17 @@ function decode_programmed_diff_local {
 #    mm 
 # return:  minutes 
 
-function decode_programmed_diff {
+function programmed_interval_has_value {
 	local _lpkey=$1
-	# value in array: string with time value, dd:hh:mm
-	local _array=${a_interval[${_lpkey}]}
-	if test -z $_array·
+	associative_array_has_value "a_interval" "${_lpkey}" 
+	local ret_test=$?
+	# BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE
+	# BK_ASSOCIATIVE_ARRAY_HAS_VALUE
+	if [ $ret_test -eq $BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE ]
 	then
-		echo "fatal error: a_interval ${_lpkey} is empty"
-		exit 1
+		return $BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE
 	fi
-
-	local _result_minutes=$( decode_programmed_diff_local ${_array} )
-	echo $_result_minutes
+	return 0
 }
 
 
@@ -512,6 +514,11 @@ function decode_programmed_diff {
 function is_in_waitinterval {
 	local _lpkey=$1
 	get_projectwaittimeinterval $_lpkey
+	local _ret=$?
+	if [ $_ret -eq $BK_ASSOCIATIVE_ARRAY_NOT_EXISTS ]
+	then
+		return  $BK_ASSOCIATIVE_ARRAY_NOT_EXISTS
+	fi
 	local _wstart10=$lv_temp_loopwaittimestart
 	local _wend10=$lv_temp_loopwaittimeend
 	is_in_waittime10 $_wstart10 $_wend10
@@ -545,41 +552,43 @@ function last_done_time {
 
 
 # par1 = disklabel_project_key
-#   lc_PROJECT_DONE_REACHED = do backup, 
-#   lc_PROJECT_DONE_NOT_REACHED = interval not reached, 
-#   lc_PROJECT_DONE_WAITINTERVAL_REACHED = waittime interval reached
+#   BK_PROJECT_DONE_REACHED = do backup, 
+#   BK_PROJECT_DONE_NOT_REACHED = interval not reached, 
+#   BK_PROJECT_DONE_WAITINTERVAL_REACHED = waittime interval reached
 function project_time_reached {
 	local _lpkey=$1
 
+# check, if test mode      
+# readonly bv_test_no_check_disk_done=1
+
         if [ $bv_test_no_check_disk_done -eq 1 ]
         then
-        #        dlog ""
-        #        dlog "    test mode, done is not checked"
-        #        dlog ""
-		return $lc_PROJECT_DONE_REACHED
+		return $BK_PROJECT_DONE_REACHED
 	fi
 
+# check, if is in waitinterval, at project level
 	is_in_waitinterval $_lpkey
 	local _waitRET=$?
 	if [ "$_waitRET" -eq 0  ] 
 	then
-		return $lc_PROJECT_DONE_WAITINTERVAL_REACHED
+		return $BK_PROJECT_DONE_WAITINTERVAL_REACHED
 	fi
 
 
+# check, if time is reached
         # format YYYY-mm-ddThh:mm
         # get last line in done file
         local _last_done_time="$( last_done_time $_lpkey )"
         local _currenttime=$( currentdateT )
         local _time_diff_minutes=$( time_diff_minutes  $_last_done_time  $_currenttime  )
-        local _programmed_interval=$( decode_programmed_diff ${_lpkey} )
+	local _programmed_interval=$( decode_programmed_diff ${_lpkey} )
 
         if test $_time_diff_minutes -ge $_programmed_interval
         then
                 # diff was greater than reference, take as success
-                return $lc_PROJECT_DONE_REACHED
+                return $BK_PROJECT_DONE_REACHED
         fi
-        return $lc_PROJECT_DONE_NOT_REACHED
+        return $BK_PROJECT_DONE_NOT_REACHED
 }
 
 
@@ -615,18 +624,15 @@ function check_pre_host {
 # return: label shortened by 4 chars 
 function strip_disk_or_luks_from_disklabel {
         local _disklabel=$lv_disklabel
-        local ll="${_disklabel}"
-        if [[ "$ll" = *"disk"* ]]; 
+        local var="${_disklabel}"
+        if [[ "$_disklabel" = *"disk"* ]]; 
         then
-                local tt1=${ll::-4} 
-                ll=$tt1
+                var=${_disklabel::-4} 
         fi
-        if [[ "$ll" = *"luks"* ]]; 
+        if [[ "$_disklabel" = *"luks"* ]]; 
         then
-                local tt2=${ll::-4} 
-                ll=$tt2
+                var=${_disklabel::-4} 
         fi
-        local var="${ll}"
         echo "${var}"
 }
 
@@ -644,7 +650,7 @@ function umount_media_folder {
         local _umountRET=$?
         if [ "$_umountRET" -ne 0 ]
         then
-                dlog "umount fails: 'umount $_mount_media_folder'"
+                dlog "!! umount fails: 'umount $_mount_media_folder'"
                 return $BK_DISKNOTUNMOUNTED
         fi
 
@@ -652,11 +658,11 @@ function umount_media_folder {
         # luksClose  
         local lukstargetdisk="$lv_targetdisk"
         local luksmapper="/dev/mapper/$lukstargetdisk"
-        dlog "find luks mapping with HD label: $lukstargetdisk"
+        dlog "-- find luks mapping with HD label: $lukstargetdisk"
         if [  -L "$luksmapper" ]
         then
-                dlog "luks mapping exists: $luksmapper"
-                dlog "do luksClose:   cryptsetup luksClose $luksmapper"
+                dlog "-- luks mapping exists: $luksmapper"
+                dlog "-- do luksClose:   cryptsetup luksClose $luksmapper"
                 cryptsetup luksClose "$luksmapper"
 
 #       Error  codes are:
@@ -668,18 +674,18 @@ function umount_media_folder {
 
 	# !!! to do, check luks uuid
         else 
-		dlog "luks mapper by label doesn't exist: $luksmapper"
+		dlog "-- luks mapper by label doesn't exist: $luksmapper"
 
 		# try with luks-uuid
-		# use targetdisk 
+		# use targetdisk, if present 
         	local _luksuuid=$( get_disk_uuid )
         	local _lukslabel="luks-$_luksuuid"
         	local _luksmapper="/dev/mapper/$_lukslabel"
-        	dlog "try mapper with uuid: $_luksmapper"
+        	dlog "-- try mapper with uuid: $_luksmapper"
         	if [  -L "$_luksmapper" ]
         	then
-			dlog "luks mapper exists: $_luksmapper"
-			dlog "do luksClose:  cryptsetup luksClose $_luksmapper"
+			dlog "-- luks mapper exists: $_luksmapper"
+			dlog "-- do luksClose:  cryptsetup luksClose $_luksmapper"
 			cryptsetup luksClose "$_lukslabel"
 	        fi
 	fi
@@ -693,7 +699,7 @@ function check_media_folder {
 	# if media mount exists, umount
 	if [ ! -z  "$_mtab_mount_media_folder" ]
 	then
-		dlog " ---  mediamount exists: $_mtab_mount_media_folder"
+		dlog "--  mediamount exists: $_mtab_mount_media_folder"
 
 		# use media mount instead of /mnt?
 		# 0 = use
@@ -718,13 +724,13 @@ function check_media_folder {
 				if [  -n "$_mtab_mount_mnt" ]
 				then
 					local _mtab_mount_mnt_folder=$( echo "$_mtab_mount_mnt" | gawk '{ print $2 }' )
-					dlog "no mount at /mnt found with '$lv_targetdisk', mountpoint is at: $_mtab_mount_mnt_folder"
+					dlog "!! no mount at /mnt found with '$lv_targetdisk', mountpoint is at: $_mtab_mount_mnt_folder"
 				fi
 			fi
 		else
 			# ok use media folder
 			# set new  lv_mountpoint
-			dlog "media mount '$_mtab_mount_media_folder' exists"
+			dlog "-- media mount '$_mtab_mount_media_folder' exists"
 			lv_mountpoint="$_mtab_mount_media_folder"
 			lv_markerfolder="$lv_mountpoint/marker"
 		fi
@@ -737,6 +743,7 @@ function mount_HD {
 	# first, check mount at /media/user and umount, includes luks umount
 	check_media_folder 
 
+	# mount with targetdisk, not with original label
 	if test ! -d $lv_mountpoint 
 	then
 		dlog " mount folder  '$lv_mountpoint' doesn't exist" 
@@ -752,16 +759,14 @@ function mount_HD {
 		local mountRET=$?
 		if test $mountRET -ne 0
 		then
-			dlog "== end, could not mount disk '$lv_targetdisk' to  '$lv_mountpoint', mount error =="
+			dlog "!! end, could not mount disk '$lv_targetdisk' to  '$lv_mountpoint', mount error =="
 			exit $BK_DISKNOTMOUNTED
 		fi
-
 		# check marker folder, if not ok, then disk is not mounted
 		if test ! -d "$lv_markerfolder"
 		then
-			dlog " mount,  markerdir '$lv_markerfolder' not found"
-
-			dlog "== end, could not mount disk '$lv_targetdisk' to  '$lv_mountpoint', marker folder doesn't exist =="
+			dlog "!! mount,  markerdir '$lv_markerfolder' not found"
+			dlog "!! end, could not mount disk '$lv_targetdisk' to  '$lv_mountpoint', marker folder doesn't exist =="
 			exit $BK_DISKNOTMOUNTED
 		fi
 	fi
@@ -771,10 +776,12 @@ function mount_HD {
 # look up for next project in time
 function find_next_project_to_do {
 	# empty external var 
+	local _disk_project_list=${a_projects[$lv_disklabel]}
 	lv_next_project_name=""
-	for _project in $lv_disk_project_list
+	for _project in $_disk_project_list
         do
                 local _lpkey=${lv_disklabel}_${_project}
+
                 local _done_file="./${bv_donefolder}/${_lpkey}_done.log"
                 local _last_date_in_done_file=$lv_max_last_date
                 if test -f $_done_file
@@ -784,13 +791,12 @@ function find_next_project_to_do {
 
                 # get configured project delta time
 
-                #local _pdiff=$( programmed_interval_minutes "${_lpkey}" )
-                local _pdiff=$( decode_programmed_diff "${_lpkey}" )
+                local _programmed_diff=$( decode_programmed_diff ${_lpkey} )
 
                 # get current delta after last date done 
                 local _current_date=$( currentdateT )
                 local _diff_since_last_backup=$(time_diff_minutes  "$_last_date_in_done_file"  "$_current_date"  )
-                local _deltadiff=$(( _pdiff - _diff_since_last_backup ))
+                local _deltadiff=$(( _programmed_diff - _diff_since_last_backup ))
 
                 # look for minimum
                 if (( _deltadiff < lv_next_project_diff_minutes ))
@@ -798,7 +804,6 @@ function find_next_project_to_do {
                         # copy to external vars
                         lv_next_project_diff_minutes=$_deltadiff
                         lv_next_project_name=$_project
-#			dlog "AAAA, next project '$_project'"
                 fi
         done
 }
@@ -823,8 +828,8 @@ function sshnotifysend_bk_loop {
         local _backup_hd_prefix="${bv_notifyfileprefix}_${_disklabel}"
         local _tempfilename="${_backup_hd_prefix}_${_logdate}_${_notifyfilepostfix}.log"
 
-	dlog "send notify message of disk '$lv_label_displayname' to folder '${bv_backup_messages_testfolder}'"
-        dlog "backup notify file: ${_tempfilename}"
+	#dlog "send notify message of disk '$lv_label_displayname' to folder '${bv_backup_messages_testfolder}'"
+        #dlog "backup notify file: ${_tempfilename}"
         #cat $_file 
         cat $_file > $_tempfilename 
         dlog ""
@@ -843,13 +848,13 @@ function sshnotifysend_bk_loop {
         dlog ""
 
         # remove old file in 'backup_messages_test'
-	dlog "rm ${bv_backup_messages_testfolder}/${_backup_hd_prefix}_*"
+	#dlog "rm ${bv_backup_messages_testfolder}/${_backup_hd_prefix}_*"
 	rm ${bv_backup_messages_testfolder}/${_backup_hd_prefix}_*
 
         # copy to 'backup_messages_test'
         local COMMAND="cp ${_tempfilename} ${bv_backup_messages_testfolder}/"
         dlog "copy notify file to 'backup_messages_test'"
-        dlog "command: $COMMAND"
+        #dlog "command: $COMMAND"
         eval $COMMAND
         rm $_tempfilename
 }
@@ -878,46 +883,59 @@ function remove_old_notify_files {
 
 
 function show_loopstart_message {
-	dlog "== process disk, label: '$lv_label_displayname' =="
+	dlog "== process disk begin, label: '$lv_label_displayname' =="
+}
+
+ # first test, if a_interval is empty
+function lookup_a_interval {
+
+	local _lpkey=""
+	local _tcurrent=""
+	local _done_file=""
+	local _last_done_time=""
+	local _disk_project_list=${a_projects[$lv_disklabel]}
+
+
+	#   scan list of all projects in disk
+	for _project in $_disk_project_list
+	do
+		# assumed project key = disklabel_project
+		_lpkey=${lv_disklabel}_${_project}
+		#dlog "test ${_lpkey} in programmed diff"
+
+		# check, if  _lpkey exists in _a_interval	
+		programmed_interval_has_value ${_lpkey}
+		local decode_programmed_diff_ret=$?
+        	if test $decode_programmed_diff_ret -ne 0
+	        then
+			dlog "!!"
+			dlog "!! = ${_lpkey} not found in programmed diff, in lookup_a_interval"
+			dlog "!!"
+			return $BK_NOINTERVALSET
+		fi
+	done
+	return 0
 }
 
 
-# func ends at line 987 ...
 function lookup_for_dirty_projects_and_show_timelines {
 
-	# is local var, used as counter in array
-
-	# next is look up for dirty projects of this disk
-	# projects - last time ist later then project time interval 
-	# exit, if interval ist not set
-	associative_array_has_value "a_projects" "$lv_disklabel"
-	local lookupRET=$?
-	if [ $lookupRET -gt 0 ]
-	then
-		dlog "key: '$lv_disklabel' not found in array 'a_projects' in 'cfg.projects'"
-		exit $BK_DISKLABELNOTFOUND
-	fi	
-
-        # var is intialized here, not at start of bk_loop.sh
-	# is global var
-
+	local _disk_project_list=${a_projects[$lv_disklabel]}
+	dlog "-- check projects: '$_disk_project_list'" 
 	dlog ""
-	dlog "== next disk '$lv_label_displayname', check projects: '$lv_disk_project_list' ==" 
 
-	# find for each project, if interval is reached, if not, exit
+	# lookup for each project, if interval is reached, if not, skip
 
 	# build list of last times for backup per project in disk
-	# don't check the existence of the disk, this is done later
-	#dlog ""
 
 	# write headline
-	dlog "                      dd:hh:mm                dd:hh:mm               dd:hh:mm"
+	dlog "                      dd:hh:mm               dd:hh:mm               dd:hh:mm"
 
 	lv_min_one_project_found=0
 	lv_dirtyprojectcount=0
 
 	local _lpkey=""
-	local _interval=""
+	#local _interval=""
 	local _tcurrent=""
 	local _done_file=""
 	local _last_done_time=""
@@ -926,18 +944,12 @@ function lookup_for_dirty_projects_and_show_timelines {
 	#   and show, if valid
 	#   collect dirty projects (in time)
 
-	for _project in $lv_disk_project_list
+	for _project in $_disk_project_list
 	do
 		# project key = disklabel_project
 		_lpkey=${lv_disklabel}_${_project}
 
 		# check, if  time interval entry exists	
-		_interval=${a_interval[${_lpkey}]}
-		if [ -z "$_interval" ]
-		then
-			dlog "ERROR: in 'cfg.projects' in array 'a_interval', '$_lpkey' is not set, "
-			exit $BK_NOINTERVALSET
-		fi
 	
 		# look up for last, next in    programmed·····
 		local current_date=$( currentdateT )
@@ -945,18 +957,24 @@ function lookup_for_dirty_projects_and_show_timelines {
 
 		# 1- last
 		local last_done_minutes=$(   time_diff_minutes  "$last_done_date"  "$current_date"  )
+
 		# 2. programmed
-		local programmed_diff_minutes=$(  decode_programmed_diff ${_lpkey} )
+		local programmed_diff_minutes=$( decode_programmed_diff ${_lpkey} )
+
 		# 3. last done
 		local done_diff_minutes=$(( programmed_diff_minutes - last_done_minutes ))
 
 
 		# ret 'check_disk_done',
-		#   lc_PROJECT_DONE_REACHED = do backup, 
-		#   lc_PROJECT_DONE_NOT_REACHED = interval not reached, 
-		#   lc_PROJECT_DONE_WAITINTERVAL_REACHED = waittime interval reached
+		#   BK_PROJECT_DONE_REACHED              = do backup, 
+		#   BK_PROJECT_DONE_NOT_REACHED          = don't do backup 
+		#   BK_PROJECT_DONE_WAITINTERVAL_REACHED = waittime interval reached
 		project_time_reached "$_lpkey" 
 		local _ret_project_time_reached=$?
+		if [ $_ret_project_time_reached -eq  $BK_NOINTERVALSET ]
+		then
+			return $BK_NOINTERVALSET
+		fi
 
 		# print disklabel to field of 19 width
 		local project_print=$( printf "%-19s\n"  "${_project}" )
@@ -977,24 +995,21 @@ function lookup_for_dirty_projects_and_show_timelines {
 		local timeline="$project_print   $last_done_print last, next in $done_diff_print,  programmed  $programmed_print," 
 
 		# projectdone is reached, check reachability with 'check_pre_host'
-		if test $_ret_project_time_reached -eq $lc_PROJECT_DONE_REACHED
+		if test $_ret_project_time_reached -eq $BK_PROJECT_DONE_REACHED
 		then
 			# reached, if done
-			# - test $_DIFF -ge $_pdiff,          = wait time reached
-			# - if [ $bv_test_no_check_disk_done -eq 1 ]  = 'bv_test_no_check_disk_done' is set
-			# - if [ $do_once -eq 1 ]             = 'do_once' is set
+			# project_time_reached "$_lpkey" 
+
 			# check. if reachable, add to list 'lv_dirty_projects_array'
 			local _precondition=$bv_preconditionsfolder/${_lpkey}.pre.sh
-			#dlog "precondition: $_precondition"
 			local _ispre_dirty=1
 			if [  -f "$_precondition" ]
 			then
 				check_pre_host "$_lpkey"
 				_ispre_dirty=$?
-			#	dlog "check pre host, is pre: $_ispre_dirty"
 			else
 				dlog "----"
-				dlog "$_precondition doesn't exist"
+				dlog "!! $_precondition doesn't exist"
 				dlog "----"
 			fi
 
@@ -1004,12 +1019,13 @@ function lookup_for_dirty_projects_and_show_timelines {
 				# all is ok,  do backup	
 				if [ $bv_test_no_check_disk_done -eq 1 ]
 				then
-					dlog "${timeline} reached, ok, test mode, done not checked"
+					#dlog "${timeline} reached, ok, test mode, done not checked"
+					dlog "reached, ok, test mode, done not checked"
 				else
 					temp_timeline="${timeline} reached, ok"
 					timeline=$temp_timeline
 				fi
-				# set result values 
+				# add to result list  
 				lv_dirty_projects_array[lv_dirtyprojectcount]=$_project
 
 				# is local var, used as counter in array
@@ -1030,7 +1046,7 @@ function lookup_for_dirty_projects_and_show_timelines {
 		fi
 	
 		# normal projectdone not reached
-		if test "$_ret_project_time_reached" -eq $lc_PROJECT_DONE_NOT_REACHED
+		if test "$_ret_project_time_reached" -eq $BK_PROJECT_DONE_NOT_REACHED
 		then
 			tlog "not in time: $_project"
 			temp_timeline="${timeline} do nothing"
@@ -1038,7 +1054,7 @@ function lookup_for_dirty_projects_and_show_timelines {
 		fi
 
 		# waittime interval reached
-		if test "$_ret_project_time_reached" -eq $lc_PROJECT_DONE_WAITINTERVAL_REACHED
+		if test "$_ret_project_time_reached" -eq $BK_PROJECT_DONE_WAITINTERVAL_REACHED
 		then
 			tlog "in wait interval: $_project"
 			# project key = disklabel_project
@@ -1060,8 +1076,6 @@ function lookup_for_dirty_projects_and_show_timelines {
 	dlog ""
 
 	# in 'lv_dirty_projects_array' are all projects we need a backup
-	# --
-	#dlog "CCCC"
 
 }
 
@@ -1099,9 +1113,9 @@ function check_disk_full {
 	# dlog "max:  ${_max}, is: ${_used}"
 	if [ ${_max} -lt ${_used} ]
 	then
-		dlog "---"
-		dlog "--- !!!  disk: '$lv_targetdisk', max allowed used space '${_max}%' is lower than current used space '${_used}%', continue with next disk !!!"
-		dlog "---"
+		dlog "--"
+		dlog "-- !!!  disk: '$lv_targetdisk', max allowed used space '${_max}%' is lower than current used space '${_used}%', continue with next disk !!!"
+		dlog "--"
 		lv_diskfull=$BK_FREEDISKSPACETOOSMALL
 	fi
 
@@ -1144,6 +1158,8 @@ function check_snapshot_root {
 	fi
 	local _snapshotroot_backupdisk=""
 	# extract backupdisklabel from snapshot_root
+	# /mnt/$label/testrs/lserver/
+	# name after /mnt, in cut -f3 
 	if test -n $snapshotroot
 	then
 		_snapshotroot_backupdisk=$( echo "$snapshotroot" | cut -d'/' -f3 )
@@ -1161,6 +1177,7 @@ function check_snapshot_root {
 			return  $BK_DISK_IS_NOT_SET_IN_CONF
 		fi
 	fi
+	return 0
 }
 
 
@@ -1177,10 +1194,12 @@ function execute_project  {
 	local snapshot_root_RET=$?
 	if [ $snapshot_root_RET -gt 0 ]
 	then
+		# $BK_DISK_IS_NOT_SET_IN_CONF
 		return $snapshot_root_RET
 	fi
 
-	dlog "start of project '$_project',  disk: '$lv_label_displayname'"
+	#dlog "-- start of project '$_project',  disk: '$lv_label_displayname'"
+	#dlog ""
 	tlog "do: '$_project'"
 
 	# in conf folder
@@ -1189,7 +1208,7 @@ function execute_project  {
 	local _project_begin_RET=$?
 	if [ $_project_begin_RET -gt 0 ] 
 	then
-		dlog "execute_project_begin: RET: '$_project_begin_RET'"
+		dlog "::: !! execute_project_begin failed: RET: '$_project_begin_RET'"
 		dlog ""
 		return $BK_PROJECT_BEGIN_FAILED
 	fi
@@ -1243,11 +1262,11 @@ function execute_project  {
 	if test $_pRET -eq $BK_DISKFULL
 	then
 		projecterrors[${_project}]="rsync error, no space left on device, check harddisk usage: $lv_targetdisk"
-		dlog " !! no space left on device, check configuration for $lpkey !!"
-		dlog " !! no space left on device, check file 'rr_${lpkey}.log' !!"
+		dlog "!! no space left on device, check configuration for $lpkey !!"
+		dlog "!! no space left on device, check file 'rr_${lpkey}.log' !!"
 		lv_diskfull=$BK_FREEDISKSPACETOOSMALL
 	fi
-	# disk full handler ok
+	# disk full handler end
 
 
 	if test $_pRET -eq $BK_CONNECTION_UNEXPECTEDLY_CLOSED
@@ -1259,9 +1278,9 @@ function execute_project  {
 	if test $_pRET -eq $BK_RSYNCFAILS
 	then
 		projecterrors[${_project}]="rsync error, check configuration or data source: $lv_disklabel, $_project"
-		dlog " !! rsync error, check configuration for '$lv_disklabel', project: '$_project' !!)"
+		dlog "!! rsync error, check configuration for '$lv_disklabel', project: '$_project' !!)"
 		rsyncerrorlog " !! rsync error, check configuration for '$lv_disklabel', project: '$_project' !!)"
-		dlog " !! rsync error, check file 'rr_${lpkey}.log'  !! "
+		dlog "!! rsync error, check file 'rr_${lpkey}.log'  !! "
 		rsyncerrorlog "!! rsync error, check file 'rr_${lpkey}.log'"
 		lv_return_project_loop=$_pRET
 	fi
@@ -1269,9 +1288,9 @@ function execute_project  {
 	then
 		projecterrors[${_project}]="rsync error, check backup disk for errors  or data source: $lv_disklabel, $_project"
 		dlog ""
-		dlog " !! rotate error, check configuration for '$lv_disklabel', project: '$_project' !!)"
-		dlog " !! rotate error, check disk for errors, maybe command 'mv' in history doesn't work correctly !!)"
-		dlog " !! rotate error, check file 'aa_${lpkey}.log'  !! "
+		dlog "!! rotate error, check configuration for '$lv_disklabel', project: '$_project' !!)"
+		dlog "!! rotate error, check disk for errors, maybe command 'mv' in history doesn't work correctly !!)"
+		dlog "!! rotate error, check file 'aa_${lpkey}.log'  !! "
 		dlog ""
 		lv_return_project_loop=$_pRET
 	fi
@@ -1280,30 +1299,25 @@ function execute_project  {
 		local perror1="retain error, one value is lower than 2, "
 		local perror2="check configuration of retain values: $lv_disklabel $_project"
 		projecterrors[${_project}]="${perror1}${perror2}"
-		dlog " !! retain error, check configuration for $lv_disklabel $_project !!"
-		dlog " !! retain error, check file 'rr_${lpkey}.log'  !! "
+		dlog "!! retain error, check configuration for $lv_disklabel $_project !!"
+		dlog "!! retain error, check file 'rr_${lpkey}.log'  !! "
 		lv_return_project_loop=$_pRET
 	fi
 	if test $_pRET -eq $BK_NORSNAPSHOTROOT
 	then
 		projecterrors[${_project}]="snapshot root folder doesn't exist, see log"
-		dlog "snapshot root folder doesn't exist, see log"
+		dlog "!! snapshot root folder doesn't exist, see log"
 		lv_return_project_loop=$_pRET
 		#exit $BK_NORSNAPSHOTROOT
 	fi
 
-	projectdone=true
-	if test $_pRET -ne 0
-	then
-		projectdone=false
-		dlog "projectdone = false"
-	fi
-
-	if test "$projectdone" = "true"
+	# write sendlog messages
+	# and succeslist and unsuccesslist
+	if test $_pRET -eq 0
 	then
 		# projectdone entry is written in bk_project.sh, 101 for archive
 
-		dlog "=== ok, end of project '$_project',  disk: '$lv_label_displayname' ==="
+		#dlog "=== ok, end of project '$_project',  disk: '$lv_label_displayname' ==="
 		sendlog "HD: '$lv_label_displayname' mit Projekt '$_project' gelaufen, keine Fehler"
 		# write success to a single file 
 
@@ -1313,24 +1327,27 @@ function execute_project  {
 		lv_loop_successlist=( "${lv_loop_successlist[@]}" "${var}:$_project" )
 		#dlog "successlist: $( echo ${lv_loop_successlist[@]} )"
 	else
+		# $BK_RSYNCFAILS
+		# $BK_ROTATE_FAILS
+		#dlog "!! projectdone = false"
 		if test $_pRET -eq $BK_RSYNCFAILS
 		then
 			# error in rsync
 			lv_error_in_rsync=$BK_RSYNCFAILS
-			dlog "error: disk '$lv_label_displayname', project '$_project'"
+			dlog "!! rsync error: disk '$lv_label_displayname', project '$_project'"
 			sendlog "HD: '$lv_label_displayname' mit Projekt  '$_project' hatte Fehler"
 			sendlog "siehe File: 'rr_${lv_disklabel}_$_project.log' im Backup-Server"
 			# write unsuccess to a single file 
 			# collect unsuccess for report at end of main loop
 			var=$( strip_disk_or_luks_from_disklabel )
 			lv_loop_unsuccesslist=( "${lv_loop_unsuccesslist[@]}" "${var}:$_project" )
-			dlog "unsuccesslist: $( echo ${lv_loop_unsuccesslist[@]} )"
+			dlog "-- unsuccesslist: $( echo ${lv_loop_unsuccesslist[@]} )"
 		fi
 		if test $_pRET -eq $BK_ROTATE_FAILS
 		then
 			# error in rsync
 			lv_error_in_rsync=$BK_ROTATE_FAILS
-			dlog "error: disk '$lv_label_displayname', project '$_project'"
+			dlog "!! rotate error: disk '$lv_label_displayname', project '$_project'"
 			slogmsg1="HD: '$lv_label_displayname' mit Projekt  '$_project' hatte Fehler, "
 			slogmsg2="rotate in history kann falsch sein, prüfe Backup-Festplatte mit 'fsck'"
 			sendlog "${slogmsg1}${slogmsg2}"
@@ -1340,19 +1357,19 @@ function execute_project  {
 			# collect unsuccess for report at end of main loop
 			var=$( strip_disk_or_luks_from_disklabel )
 			lv_loop_unsuccesslist=( "${lv_loop_unsuccesslist[@]}" "${var}:$_project" )
-			dlog "unsuccesslist: $( echo ${lv_loop_unsuccesslist[@]} )"
+			dlog "-- unsuccesslist: $( echo ${lv_loop_unsuccesslist[@]} )"
 		fi
 	fi
 
 	# in conf folder
 	# shell script, executed at end of disk
-	if test "$projectdone" = "true"
+	if test $_pRET -eq 0
 	then
 		execute_project_end $lpkey
 		local _RET=$?
 		if [ $_RET -gt 0 ] 
 		then
-			dlog "execute_project_end: RET: '$_RET'"
+			dlog "::: execute_project_end: RET: '$_RET'"
 			return $BK_PROJECT_END_FAILED
 		fi
 	fi
@@ -1364,7 +1381,7 @@ function execute_projects  {
 	# in 'dirty_projects_array' are all projects, which need backup
 	# do backup for each project
 
-	dlog "execute projects in time: '${lv_dirty_projects_array[*]}'"
+	#dlog "-- execute projects in time: '${lv_dirty_projects_array[*]}'"
 
 	#  e.g. conf/sdisk_start,sh
 	# in conf folder
@@ -1373,7 +1390,7 @@ function execute_projects  {
 	local _RET=$?
 	if [ $_RET -gt 0 ]
 	then
-		dlog "execute_disk_begin: RET: $_RET"
+		dlog "::: execute_disk_begin: RET: $_RET"
 		return $_RET
 	fi
 
@@ -1388,12 +1405,12 @@ function execute_projects  {
 		check_pre_host $lpkey
 		local _ispre_exec_p=$?
 		#dlog ""
-		if test "$_ispre_exec_p" -eq 0
+		if test "$_ispre_exec_p" -ne 0
 		then
 			#dlog "host of project source exists"
-			dlog ""
-		else
-			dlog "host of project source doesn't exist"
+			#dlog "icccc"
+		#else
+			dlog "!! host of project source doesn't exist"
 		fi
 
 		if test "$_ispre_exec_p" -eq 0
@@ -1410,7 +1427,7 @@ function execute_projects  {
 			fi
 		else
 			tlog "    in time: $_project, but unavailable"
-			dlog "${_project} time reached, but source is unavailable"
+			dlog "!! ${_project} time reached, but source is unavailable"
 		fi
 
 	done
@@ -1445,8 +1462,8 @@ function dont_execute_project  {
 		lv_loop_unsuccesslist=( "${lv_loop_unsuccesslist[@]}" "${_var}:$_project" )
 		dlog "unsuccesslist: $( echo ${lv_loop_unsuccesslist[@]} )"
 	done
-	dlog "---> don't execute projects: '${lv_dirty_projects_array[*]}', disk full"
-	dlog "---> max allowed used space '${lc_maxdiskspacepercent}%' is lower than current used space '${lv_usedspacepercent}%', continue with next disk"
+	dlog "!! ---> don't execute projects: '${lv_dirty_projects_array[*]}', disk full"
+	dlog "!! ---> max allowed used space '${lc_maxdiskspacepercent}%' is lower than current used space '${lv_usedspacepercent}%', continue with next disk"
 	# --
 }
 
@@ -1458,6 +1475,8 @@ function dont_execute_project  {
 
 # start of code
 init_local_variables
+# get targetdisk and set mountpint to targetdisk
+# and set markerfolder with targetdisk
 get_targetdisk
 tlog "start: '$lv_label_displayname'"
 
@@ -1466,67 +1485,94 @@ show_loopstart_message
 remove_old_notify_files
 
 lookup_disk_by_uuid
-# disk with label and uuid found in device list
-# --
-# uuid is in lv_disk_uuid
+return_lookup_disk_by_uuid=$?
 
+# check array a_projects in cfg.projects, if disk is present
+associative_array_has_value "a_projects" "$lv_disklabel"
+associative_array_has_value_ret=$?
+# BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE
+# BK_ASSOCIATIVE_ARRAY_HAS_VALUE
+if [ $associative_array_has_value_ret -eq $BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE ]
+then
+	dlog "!! label: '$lv_disklabel' not found in array 'a_projects' in 'cfg.projects'"
+	exit $BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE
+fi	
 
-readonly lv_disk_project_list=${a_projects[$lv_disklabel]}
+# ok works, no error
+#readonly lvdisk_project_list=${a_projects[$lv_disklabel]}
 
+# a_interval
+lookup_a_interval 
+lookup_a_interval_ret=$?
+if [ $lookup_a_interval_ret -ne 0 ]
+then
+	exit  $lookup_a_interval_ret
+fi
+
+# ok works, no error
 lookup_for_dirty_projects_and_show_timelines 
+
+# sets 
+#	lv_min_one_project_found, is 1, if a dirty project found
+#	lv_dirtyprojectcount, is length of lv_dirty_projects_array 
 
 # if none of the  project needs a backup, return 'BK_TIMELIMITNOTREACHED'
 
 
-
-# 'lv_dirty_projects_array' has some entries, process backup
-# _length_nextprojects is > 0
-lv_nr_dirty_projects=${#lv_dirty_projects_array[@]}
+# if 'lv_dirty_projects_array' has some entries, do backup
+readonly lv_nr_dirty_projects=${#lv_dirty_projects_array[@]}
 
 
+# if min_one_project_found > 0 and  length of lv_dirty_projects_array=0
+# fatal error
 if [ $lv_nr_dirty_projects -eq 0 ] && [ $lv_min_one_project_found -gt 0 ]
 then
-	dlog "fatal error, lv_nr_dirty_projects = 0 '$lv_nr_dirty_projects', and lv_min_one_project_found > 0 '$lv_min_one_project_found'"
+	dlog "!! fatal error, lv_nr_dirty_projects = 0 '$lv_nr_dirty_projects', and lv_min_one_project_found > 0 '$lv_min_one_project_found'"
 	exit $BK_FATAL
 fi
 
+# if min_one_project_found = 0, none of projects is dirty
 if [ $lv_min_one_project_found -eq 0 ]
 then
-	dlog "== end disk '$lv_disklabel', nothing to do =="
-	dlog ""
+	dlog "== end disk '$lv_label_displayname', nothing to do =="
+	#dlog ""
 	exit $BK_TIMELIMITNOTREACHED
 fi
+if [ $return_lookup_disk_by_uuid -gt 0 ]
+then
+	dlog "== end disk '$lv_label_displayname', disk not found =="
+	#dlog ""
+	exit $BK_DISKLABELNOTFOUND
+fi
 
-dlog "time limit for at least one project is reached"
-dlog "found  projects: '${lv_dirty_projects_array[*]}'"
-dlog ""
+
+#  time limit for at least one project is reached"
+dlog "-- found  projects: '${lv_dirty_projects_array[*]}'"
 
 # start of backup
 
-# ======== check mount, do backup, if ok ====
+# ===== check mount, do backup, if ok ====
 # - mount disk
 # - do rsnapshot with bk_project.sh and bk_rsnapshot.sh
 # - umount, if programmed or no /media/user disk 
 #
 
-# copy projectlist for return to bk_disks.sh via a file 
-#  'tempfile_executedprojects.txt', used for for loopmessage at end 
-# 
-# gruen: dserver
-# gruen: dserver, ddisk: dserver lserver
+# copy projectlist to file 
+#   bv_executedprojectsfile="tempfile_executedprojects.txt" 
+#   format: label, project array 
 if [ -f $bv_executedprojectsfile ]
 then
-	# project project2
+	# add dirty_projects_array
 	readonly lv_msg=$( cat $bv_executedprojectsfile )
 	# add,   label: project project2
 	echo "$lv_msg, $lv_disklabel: ${lv_dirty_projects_array[*]}" > $bv_executedprojectsfile
 else
-	# label: project project2
+	# firts entry: label: dirty_projects_array
 	echo "$lv_disklabel: ${lv_dirty_projects_array[*]}" >  $bv_executedprojectsfile
 fi
 
-dlog "continue with test of mount state of disk: '$lv_targetdisk'"
-dlog ""
+dlog "-- continue with test of mount state of disk: '$lv_targetdisk'"
+#dlog ""
 
 
 tlog "mount: '$lv_mountpoint'"
@@ -1551,9 +1597,6 @@ dlog ""
 # set lv_diskfull, to BK_FREEDISKSPACETOOSMALL, if limit is reached
 check_disk_full
 
-
-# set done to false
-projectdone=false
 
 lv_next_project_name=""
 
@@ -1603,7 +1646,7 @@ refresh_free_space $lv_mountpoint
 
 
 dlog ""
-dlog " --- free space: ${lv_diskfreespace_with_unit}, used space: ${lv_usedspacepercent}%, max allowed space '${lc_maxdiskspacepercent}%' "
+dlog "-- free space: ${lv_diskfreespace_with_unit}, used space: ${lv_usedspacepercent}%, max allowed space '${lc_maxdiskspacepercent}%' "
 dlog ""
 
 # clean up
@@ -1615,61 +1658,67 @@ notifyfilepostfix="keine_Fehler_alles_ok"
 
 if test -d $lv_markerfolder 
 then
-	_oldifs15=$IFS
-	#IFS=','
 	# loopkup with original label
-	parray_lv_disklabel=${a_properties[$lv_disklabel]}
-
-	umount_is_configured=$(echo ${parray_lv_disklabel[@]} | grep -w -o "umount" | wc -l )
-	if test $umount_is_configured -eq 1 
+	property=$( get_project_properties $lv_disklabel )
+	length_property=${#property}
+	if [ $length_property -gt 0 ]
 	then
-		# umount with targetdisk, not with original label
-		lv_mountpoint=/mnt/$lv_targetdisk
-		dlog "umount  $lv_mountpoint"
-		./umount.sh  $lv_targetdisk
-		_umount_RET=$?
-		if test $_umount_RET -ne 0
+		umount_is_configured=$(echo ${property[@]} | grep -w -o "umount" | wc -l )
+		if test $umount_is_configured -eq 1 
 		then
-			msg="HD '$lv_targetdisk' wurde nicht korrekt getrennt, bitte nicht entfernen"
-			dlog "$msg"
-			sendlog $msg
-			notifyfilepostfix="Fehler_HD_nicht_getrennt"
-		else
-			#rmdir  $mountfolder
-			dlog "'$lv_label_displayname' all is ok"
-			sendlog "HD '$lv_label_displayname': alles ist ok"
-
-			nextdiff=$lv_min_wait_for_next_loop
-			# if duration < next project, then use next project 'lv_next_project_diff_minutes' as next time
-			if ((nextdiff < lv_next_project_diff_minutes ))
+			# umount with targetdisk, not with original label
+			lv_mountpoint=/mnt/$lv_targetdisk
+			dlog "umount  $lv_mountpoint"
+			./umount.sh  $lv_targetdisk
+			_umount_RET=$?
+			if test $_umount_RET -ne 0
 			then
-				nextdiff=$lv_next_project_diff_minutes
-			fi
-			encoded_diffstring_next_diff=$( encode_minutes $nextdiff )
-			sendlog "HD mit Label '$lv_label_displayname' kann in den nächsten '${encoded_diffstring_next_diff}' Stunden:Minuten vom Server entfernt werden "
-		fi
+				msg="!! HD '$lv_targetdisk' wurde nicht korrekt getrennt, bitte nicht entfernen"
+				dlog "$msg"
+				sendlog $msg
+				notifyfilepostfix="Fehler_HD_nicht_getrennt"
+			else
+				#rmdir  $mountfolder
+				dlog "'$lv_label_displayname' all is ok"
+				sendlog "HD '$lv_label_displayname': alles ist ok"
 
-		# check, if really unmounted
-		if [ -d $lv_markerfolder ]
-		then
-			dlog "disk is still mounted: '$lv_label_displayname', at: '$lv_mountpoint' "
-			dlog ""
-			dlog "'$lv_label_displayname' ist noch verbunden, umount error"
-			sendlog "HD mit Label: '$lv_label_displayname' konnte nicht ausgehängt werden, bitte nicht entfernen"
-			logdate=$( currentdate_for_log )
-			sendlog "=======  $logdate  ======="
-			notifyfilepostfix="HD_konnte_nicht_getrennt_werden_Fehler"
+				nextdiff=$lv_min_wait_for_next_loop
+				# if duration < next project, then use next project 'lv_next_project_diff_minutes' as next time
+				if ((nextdiff < lv_next_project_diff_minutes ))
+				then
+					nextdiff=$lv_next_project_diff_minutes
+				fi
+				encoded_diffstring_next_diff=$( encode_minutes $nextdiff )
+				sendlog "HD mit Label '$lv_label_displayname' kann in den nächsten '${encoded_diffstring_next_diff}' Stunden:Minuten vom Server entfernt werden "
+			fi
+
+			# check, if really unmounted
+			if [ -d $lv_markerfolder ]
+			then
+				dlog "!! disk is still mounted: '$lv_label_displayname', at: '$lv_mountpoint' "
+				dlog ""
+				dlog "!! '$lv_label_displayname' ist noch verbunden, umount error"
+				sendlog "HD mit Label: '$lv_label_displayname' konnte nicht ausgehängt werden, bitte nicht entfernen"
+				logdate=$( currentdate_for_log )
+				sendlog "=======  $logdate  ======="
+				notifyfilepostfix="HD_konnte_nicht_getrennt_werden_Fehler"
 			
+			fi
+		else
+			dlog "-- no umount configured, maybe this is a fixed disk  at $lv_mountpoint"
+			dlog "-- next run of '$lv_next_project_name' in '${lv_next_project_diff_minutes}' minutes"
+			sendlog "'umount' wurde nicht konfiguriert, HD '$lv_label_displayname' ist noch verbunden, at $lv_mountpoint"
 		fi
 	else
-		dlog "no umount configured, maybe this is a fixed disk  at $lv_mountpoint"
-		dlog "next run of '$lv_next_project_name' in '${lv_next_project_diff_minutes}' minutes"
-		sendlog "'umount' wurde nicht konfiguriert, HD '$lv_label_displayname' ist noch verbunden, at $lv_mountpoint"
+		dlog "!!"
+		dlog "!! -- 'a_properties' entry doesn't exist for '$lv_disklabel'"
+		dlog "!!"
 	fi
 else
-	dlog "is local disk, no umount"
+	dlog "-- is local disk, no umount"
 fi
-dlog "== end of backup to disk '$lv_label_displayname' =="
+
+dlog "== process disk end, label: '$lv_label_displayname' =="
 dlog ""
 
 # umount done, if configured
@@ -1679,20 +1728,8 @@ dlog ""
 
 
 readonly encoded_diffstring_next_project=$( encode_minutes $lv_next_project_diff_minutes )
-readonly diff_unit=$( encode_diff_unit $lv_next_project_diff_minutes )
-printable_diff_unit="nichts"
-if test $diff_unit = "minutes" 
-then
-	printable_diff_unit="Minuten"
-fi
-if test $diff_unit = "hours" 
-then
-	printable_diff_unit="Stunden:Minuten"
-fi
-if test $diff_unit = "days" 
-then
-	printable_diff_unit="Tagen:Stunden:Minuten"
-fi
+readonly printable_diff_unit=$( encode_diff_unit $lv_next_project_diff_minutes )
+
 
 # build full message
 msg="HD mit Label '$lv_label_displayname', nächster Lauf eines Projektes ('$lv_next_project_name')"
@@ -1763,26 +1800,26 @@ then
 	if [ $lc_maxdiskspacepercent -lt $lv_usedspacepercent ]
 	then
 		dlog "allowed space of disk '${lc_maxdiskspacepercent}%' is lower than current free space '${lv_usedspacepercent}%'"
-		notifyfilepostfix="Backup-HD_ist_zu_voll"
+		notifyfilepostfix="backup_festplatte_ist_zu_voll"
 	else
-		notifyfilepostfix="Fehler_in_Projekten"
+		notifyfilepostfix="fehler_in_projekten"
 	fi
 
 	if test $lv_return_project_loop -eq $BK_RSYNCFAILS
 	then
-		notifyfilepostfix="Rsync_Fehler"
+		notifyfilepostfix="rsync_fehler"
 	fi
         if test $lv_return_project_loop -eq $BK_ROTATE_FAILS
         then
-		notifyfilepostfix="Rotate_in_History_ist_vermutlich_nicht_ok"
+		notifyfilepostfix="rotate_in_history_ist_vermutlich_nicht_ok"
         fi
         if test $lv_return_project_loop -eq $BK_ERRORINCOUNTERS
         then
-		notifyfilepostfix="retain_Zähler_sind_nicht_ok"
+		notifyfilepostfix="retain_zaehler_sind_nicht_ok"
         fi
         if test $lv_return_project_loop -eq $BK_NORSNAPSHOTROOT
         then
-		notifyfilepostfix="kein_Root_Verzeichnis_gefunden"
+		notifyfilepostfix="kein_root_verzeichnis_fuer_snapshot_gefunden"
         fi
 
 
@@ -1811,11 +1848,9 @@ then
 fi
 
 # write collected success labels to disk
-# don't delete files, is > redirection
 # files are used in bk_disks
 # write successarray, read again  in 'bk_disks.sh'
 echo ${lv_loop_successlist[@]} > $bv_successarray_tempfile
-
 # write unsuccessarray to disk, read in 'bk_disks.sh'
 echo ${lv_loop_unsuccesslist[@]} > $bv_unsuccessarray_tempfile
 
@@ -1836,4 +1871,3 @@ exit $BK_SUCCESS
 
 
 # EOF
-
