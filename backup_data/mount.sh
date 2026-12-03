@@ -2,7 +2,7 @@
 
 
 # file: mount.sh
-# bk_version  26.05.1
+# bk_version  26.11.1
 
 # Copyright (C) 2017-2026 Richard Albrecht
 # www.rleofield.de
@@ -60,7 +60,7 @@ fi
 function tst_folder_exists {
 	local name=$1
 	# exists···
-	[ -e "$name" ]
+	[[ -e "$name" ]]
 	local ret=$?
 	return $ret
 
@@ -73,7 +73,7 @@ function mount_normal {
 	dlog "'mount -L $_label $_mountdir'"
 	mount -L $_label $_mountdir
 	local _mount_RET=$?
-	if test $_mount_RET -ne 0
+	if [[ $_mount_RET -ne 0 ]]
 	then
 		dlog "device '$_label' could not be mounted"
 		exit 1
@@ -85,7 +85,7 @@ function mount_normal {
 		tst_folder_exists $_mountdir/marker 
 		_tst_ret=$?
 		# ret = 0, if ok
-		if [ $_tst_ret -eq 0  ]
+		if [[ $_tst_ret -eq 0  ]]
 		then
 			dlog "disk '$_label' is mounted at '$_mountdir'"
 			exit 0
@@ -102,7 +102,7 @@ function mount_luks {
 	local _mountdir=/mnt/$_label
 	# look for file '/root/luks/label_keyfile'
 	local _lukskeyfile=/root/luks/${_label}_keyfile
-	if test ! -f $_lukskeyfile
+	if [[ ! -f $_lukskeyfile ]]
 	then
 		dlog "LUKS keyfile not found: '$_lukskeyfile'"
 		# look for file 'folder /root/luks/keyfile_label'
@@ -166,7 +166,7 @@ then
 	exit 0
 fi
 
-readonly _device_crypt=$(blkid | grep crypt | grep "$disklabel" | gawk -F ':' '{print $1}')
+readonly _device_crypt=$(blkid | grep crypt | grep -w "$disklabel" | gawk -F ':' '{print $1}')
 # -n    string is not null
 if [[ -n $_device_crypt ]]
 then
@@ -196,4 +196,3 @@ exit 1
 
 
 # EOF
-
