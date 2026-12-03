@@ -2,7 +2,7 @@
 
 # file: bk_rsnapshot.sh
 
-# bk_version  26.04.1
+# bk_version  26.11.1
 
 
 # Copyright (C) 2017-2026 Richard Albrecht
@@ -99,8 +99,12 @@ readonly lv_ro_rsnapshot_root=$(cat ${lv_rsnapshot_config} | grep snapshot_root 
 
 if test ! -d $lv_ro_rsnapshot_root 
 then
-       	dlog "snapshot root folder '$lv_ro_rsnapshot_root' doesn't exist" 
-        dlog "give up, don't do remaining rsnapshots"
+       	dlog "!! snapshot root folder '$lv_ro_rsnapshot_root' doesn't exist" 
+        dlog "!! give up, don't do remaining rsnapshots"
+        #dlog "!! BK_NORSNAPSHOTROOT: $BK_NORSNAPSHOTROOT"
+	#get_returncode $BK_NORSNAPSHOTROOT 
+	#rr=$( get_returncode $BK_NORSNAPSHOTROOT )
+        #dlog "!! rr : $rr "
 	exit $BK_NORSNAPSHOTROOT
 fi
 
@@ -110,18 +114,18 @@ readonly lv_count_current_retain=$(cat ${lv_rsnapshot_config} | grep ^retain | g
 
 if test $lv_count_current_retain -ne  1
 then
-	dlog "==> can't execute -->: '${lv_lpkey}', interval '$lv_current_retain' is not in '${lv_rsnapshot_config}' "
-	dlog "== end bk_rsnapshot.sh, interval not found in cfg, return '$BK_NOINTERVALSET' =="
-	tlog "end, exit code: $BK_NOINTERVALSET"
+	dlog "!! ==> can't execute -->: '${lv_lpkey}', interval '$lv_current_retain' is not in '${lv_rsnapshot_config}' "
+	dlog "!! == end bk_rsnapshot.sh, interval not found in cfg, return '$BK_NOINTERVALSET' =="
+	tlog "!! end, exit code: $BK_NOINTERVALSET"
 	exit $BK_NOINTERVALSET
 fi
 
-dlog "-- execute: '/usr/bin/rsnapshot -c ${lv_rsnapshot_config} ${lv_current_retain}'"
+#dlog "-- execute: '/usr/bin/rsnapshot -c ${lv_rsnapshot_config} ${lv_current_retain}'"
 
 # get first interval line,
 << '--COMMENT--'
                   ^
-> retain          eins    5
+retain          eins    5
 retain          zwei    4
 retain          drei    4
 retain          vier    4
@@ -132,7 +136,7 @@ retain          vier    4
 readonly lv_first_retain=$(cat ${lv_rsnapshot_config} | grep ^retain | gawk 'NR==1'| gawk '{print $2}')
 
 
-# lookup sync_first entry
+# lookup 'sync_first' entry in configuration
 readonly lv_count_sync_first_lines=$(cat ${lv_rsnapshot_config} | grep ^sync_first |  wc -l)
 
 # do rsync first
@@ -151,7 +155,7 @@ then
 	then
 		# do sync 
 		#dlog "is first retain value: ${lv_first_retain}, do sync" 
-		dlog "-- sync data: '/usr/bin/rsnapshot -c ${lv_rsnapshot_config} sync'"
+		#dlog "-- sync data: '/usr/bin/rsnapshot -c ${lv_rsnapshot_config} sync'"
 		tlog "rsync"
 		#readonly lv_rsync_start_logdate=$( currentdate_for_log )
 		dlog "-- start sync --" 
@@ -167,42 +171,44 @@ then
 
 		readonly used_seconds=$(( SECONDS - sec ))
 		
-		dlog "-- return from rsnapshot: $lv_rsnapshot_return, used seconds: $used_seconds"
+		#dlog "-- return from rsnapshot: $lv_rsnapshot_return, used seconds: $used_seconds"
+		#dlog "-- used seconds: $used_seconds"
 		if test $lv_rsnapshot_return -ne 0
 		then
 			if test $lv_rsnapshot_return -eq 1
 			then
-				dlog "rsync fails: $lv_rsnapshot_return, A fatal error occurred "
+				dlog "!! rsync fails: $lv_rsnapshot_return, A fatal error occurred "
 			fi
 			if test $lv_rsnapshot_return -eq 2
 			then
-				dlog "rsync fails: $lv_rsnapshot_return, Some warnings occurred, but the backup still finished (rotate is not done) "
+				dlog "!! rsync fails: $lv_rsnapshot_return, Some warnings occurred, but the backup still finished (rotate is not done) "
 			fi
 			# set own exitcode = 'BK_RSYNCFAILS=8'	
 			# check for rsync warning: some files vanished before they could be transferred (code 24) at main.c(1865) 
-			dlog "rsync fails: retsync: $lv_rsnapshot_return, exit with '$BK_RSYNCFAILS' "
+			dlog "!! rsync fails: retsync: $lv_rsnapshot_return, exit with '$BK_RSYNCFAILS' "
 			rs_exitcode=$BK_RSYNCFAILS
 			rs_exitcode_txt="rsync fails"
 		else
-			dlog "-- sync data of backup to disk, wait"
+			#dlog "-- sync data of backup to disk, wait"
 			sync
-			dlog "-- sync was ok"
+			#dlog "-- sync was ok"
 			# write marker file with date to backup folder .sync in rsnapshot root"
 			runningnumber=$( get_runningnumber )
 			TODAY_LOG2=$( currentdateT )
 
 			readonly lv_created_at_filename="$lv_ro_rsnapshot_root.sync/${bv_createdatfileprefix}${TODAY_LOG2}_number_$runningnumber.txt"
 			# created_at_date_number_nnnnn.txt
-			dlog "-- 'created at' info file: '$lv_created_at_filename'"
+			#dlog "-- 'created at' info file: '$lv_created_at_filename'"
 			readonly lv_created_at_line="created at: ${TODAY_LOG2}, loop: $runningnumber"
-			dlog "-- write line to info file: '$lv_created_at_line'"
+			#dlog "-- write line to info file: '$lv_created_at_line'"
 			# write control message to .sync folder
 			# is moved to first retain folder later
 			echo "$lv_created_at_line" > $lv_created_at_filename
 			sync
 		fi
 		#readonly lv_rsync_end_logdate=$( currentdate_for_log )
-		dlog "-- end  sync --"
+		readonly used_seconds2=$(( SECONDS - sec ))
+		dlog "-- end sync, used seconds: $used_seconds2 --"
 	fi
 fi
 # == sync end
@@ -225,7 +231,7 @@ then
 	##########################################################################################
 	lv_rotate_return=$?
 	lv_rotate_end_logdate=$( currentdate_for_log )
-	dlog "-- rotate end   ${lv_current_retain} -- $lv_rotate_end_logdate"
+	#dlog "-- rotate end   ${lv_current_retain} -- $lv_rotate_end_logdate"
 
 	###################### test #######################
 
@@ -233,15 +239,15 @@ then
 	then
 		if test $lv_rotate_return -eq 1
 		then
-			dlog "rsync rotate fails: '$lv_rotate_return', A fatal error occurred "
+			dlog "!! rsync rotate fails: '$lv_rotate_return', A fatal error occurred "
 		fi
 		if test $lv_rotate_return -eq 2
 		then
-			dlog "rsync rotate fails: '$lv_rotate_return', Some warnings occurred, but the backup still finished (rotate is not done) "
+			dlog "!! rsync rotate fails: '$lv_rotate_return', Some warnings occurred, but the backup still finished (rotate is not done) "
 		fi
 		if test $lv_rotate_return -gt 2
 		then
-			dlog "rsync rotate fails: '$lv_rotatate_return'"
+			dlog "!! rsync rotate fails: '$lv_rotatate_return'"
 		fi
 		# set own exitcode = 'BK_RSYNCFAILS=8'	
 		rs_exitcode=$BK_ROTATE_FAILS
@@ -259,16 +265,16 @@ then
 			lv_created_in_filename=${zero_interval_folder}/created_in_${lv_current_retain}_at_${TODAY_LOG1}_number_${runningnumber}.txt
 			echo "created in ${lv_current_retain}, at ${TODAY_LOG1}. loop: $runningnumber" > ${lv_created_in_filename}
 		fi
-		dlog "$aamsg"
+		#dlog "$aamsg"
 	fi
 else
-	dlog "==> return in sync first wasn't ok, check logfile or config in  '${lv_rsnapshot_config}' "
+	dlog "!! return in sync first wasn't ok, check logfile or config in  '${lv_rsnapshot_config}' "
 fi
 
 dlog "-- sync to disk, after rotate"
 sync
 
-dlog "-- end rsnapshot: $rs_exitcode_txt ($rs_exitcode)"
+#dlog "-- end rsnapshot: $rs_exitcode_txt ($rs_exitcode)"
 tlog "end, code: $rs_exitcode"
 
 exit $rs_exitcode
@@ -303,5 +309,4 @@ exit $rs_exitcode
 #       35     Timeout waiting for daemon connection
 
 # EOF
-
 
