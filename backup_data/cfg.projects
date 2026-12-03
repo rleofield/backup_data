@@ -1,5 +1,6 @@
 # file: cfg.projects
-# bk_version 26.05.1
+
+# bk_version 26.11.1
 # included with 'source'
 
 # Copyright (C) 2017-2026 Richard Albrecht
@@ -17,13 +18,12 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 #------------------------------------------------------------------------------
 
+####### general part  begin ########
 
-####### general part  #######
-
-readonly bv_version="26.05.1"
+readonly bv_version="26.11.1"
 
 # default old backup date: used, if no value in folder 'done' ist set
-readonly max_last_date="2026-04-05T00:00"
+readonly max_last_date="2026-11-01T00:00"
 
 
 # backup waits in this intervall, nothing ist done
@@ -53,13 +53,14 @@ readonly bv_globalwaittimeinterval=09-10
 # cfg_*  - set in cfg.* file_
 
 
-####### general part  #######
+####### general part end #######
 
 
 
 ####################################################################
 
-####### host part #######
+####### host part beghin #######
+    ### do not update         ###
 
 # list of all targetdisks, listed by label
 readonly DISKLIST="bbackup"
@@ -78,26 +79,13 @@ readonly DISKLIST="bbackup"
 # "a_waittime"    - waittime per project
 
 
-# umount   = disk is mounted/unmounted by backup, for external USB
-# noumount = disk stays at system, for internal SATA disks
+# umount   = disk is mounted/unmounted by backup, for external disks
+# noumount = disk stays at system, for internal disks
+#   or any other word, except umount
 
 declare -A a_properties
 a_properties=()
 a_properties['bbackup']="umount"
-
-
-# not used
-# if disk in snapshot root is 1= disklabel, then exit with error
-#   in bk_loop
-#   msg="  disk set in snapshot root '$snapshotroot' in 'conf/${lpkey}' is not equal to targetdisk: '$lv     _targetdisk' !!!"
-
-# use snapshot_root direct, don't use disk label for snapshot_root
-# disk label from DISKLIST is ignored
-# used to move a single project to another disk
-# here edisk is used, not kluks
-# edisk ist in conf/kluks_lserver.conf, label is kluks
-# a_properties['kluks_lserver']=$cfg_marker_ignore_snapshot_root
-
 
 
 # sub projects per disk
@@ -124,6 +112,7 @@ declare -A a_targetdisk
 a_targetdisk=()
 # value is new backup disk label
 # key   is old backup disk label
+#  example:
 #a_targetdisk['hluks']="fluks"
 
 
@@ -134,8 +123,20 @@ declare -A a_waittime
 a_waittime=()
 a_waittime['bbackup_testData']=09-10
 
-####### host part #######
+# test long waittime
+# 14-13 starts 14:00 and ends 13:00 next day
+# backup is running between 13:00 and 14:00
+#a_waittime['fdisk_pserver']=14-13
 
+# backup is running between 11:00 and 11:00 
+#a_waittime['fdisk_lserver']=12-11
+
+
+####### host part end #######
+
+
+
+####### comments part begin #######
 
 # 
 #  'targetdisk()' is used, if label of backup-disk is changed
@@ -179,6 +180,6 @@ a_waittime['bbackup_testData']=09-10
 #  start backup
 
 
-
+####### comments part end #######
 # EOF
 
