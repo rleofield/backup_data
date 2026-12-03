@@ -1,5 +1,5 @@
 # file: src_test_vars.sh
-# bk_version 26.04.1
+# bk_version 26.11.1
 # included with 'source'
 
 # Copyright (C) 2017-2026 Richard Albrecht
@@ -31,6 +31,21 @@
 : << '--COMMENT--'
 --COMMENT--
 
+# for tests
+#  loop n times and stops, no wait in loop
+# set
+#   bv_test_no_check_disk_done=1
+#   bv_test_execute_once=1
+#   bv_test_do_once_count=n
+
+# don't forget './get_sha256.sh'
+
+# after test set back to defaults
+#   bv_test_no_check_disk_done=0
+#   bv_test_execute_once=0
+#   bv_test_do_once_count=0
+
+
 
 
 # ==
@@ -49,8 +64,16 @@ readonly bv_maxfillbackupdiskpercent=70
 # no check of done files in folder ./done
 # default = 0
 
+# if 
+#	readonly bv_test_do_once_count=10
+# is used
+# 	then set this to 1
+
 # checked in
-#   bk_loop.sh:  (3x) if [ $bv_test_no_check_disk_done -eq 1 ]
+# bk_loop.sh:561:        if [ $bv_test_no_check_disk_done -eq 1 ]
+# bk_loop.sh:1021:				if [ $bv_test_no_check_disk_done -eq 1 ]
+# bk_loop.sh:1039:				if [ $bv_test_no_check_disk_done -eq 1 ]
+
 readonly bv_test_no_check_disk_done=0
 
 
@@ -73,6 +96,7 @@ readonly bv_test_check_looptimes=1
 # default = 0
 
 #  bk_disks.sh:   if [ $bv_test_execute_once -eq 1 ]
+#  before wait interval is checked
 readonly bv_test_execute_once=0
 
 
@@ -83,6 +107,8 @@ readonly bv_test_execute_once=0
 # default = 0
 
 # 'bv_test_execute_once' must be 1
+#  test after stop with 'bv_test_execute_once'
+#    if > 0 then don't stop, increase count and continue
 #   bk_main.sh:   if [ $bv_test_do_once_count -gt 0 ]
 #   bk_main.sh:   if [ $do_once_counter -lt $bv_test_do_once_count ]
 readonly bv_test_do_once_count=0
@@ -147,4 +173,3 @@ readonly bv_test_minute_loop_duration=2
 
 
 # EOF
-
