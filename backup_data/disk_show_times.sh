@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # file: show_times_disk.sh
-# bk_version  26.01.1
+# bk_version  26.11.1
 
 
 # Copyright (C) 2017-2026 Richard Albrecht
@@ -62,9 +62,10 @@ readonly lc_DONE_REACHED=0
 readonly lc_DONE_NOT_REACHED=1
 
 
+readonly logname="disk_show_times.log"
 function log {
    local msg=$1
-   echo -e "$msg" >> "sst.log"
+   echo -e "$msg" >> $logname
 }
 
 
@@ -171,9 +172,10 @@ function associative_array_has_value {
 }
 
 
-function targetdisk {
+targetdis2kreturnvalue=""
+function targetdisk2 {
 
-	declare -i RET
+	#declare -i RET
 	# test for a variable that does contain a value 
 	local _targetdrive="$lv_disk"
 	local _array="a_targetdisk"
@@ -181,7 +183,7 @@ function targetdisk {
 	array_RET=$?
 	if test $array_RET -gt 0
 	then
-		echo $_targetdrive
+		targetdisk2returnvalue=$_targetdrive
 		return 0
 	fi
 
@@ -189,15 +191,17 @@ function targetdisk {
 	array_RET=$?
 	if test $array_RET -gt 0
 	then
-		echo $_targetdrive
+		targetdisk2returnvalue=$_targetdrive
 		return 0
 	fi
 
 	_targetdrive=${a_targetdisk[${lv_disk}]}
 	if [[ $_targetdrive ]]
 	then
-		echo "$_targetdrive"
+		targetdisk2returnvalue=$_targetdrive
+		return 0
 	fi
+	targetdisk2returnvalue=""
 	return 0
 }
 
@@ -226,7 +230,8 @@ function check_disk_by_uuid {
 
 	# 0 = success
 	# 1 = error
-	local _targetdisk=$( targetdisk )
+	targetdisk2
+	local _targetdisk=$targetdisk2returnvalue
 	local _uuid=$( cat "uuid.txt" | grep -v '#' | grep -w $_targetdisk | gawk '{print $2}' )
 	local _disk_by_uuid_link="/dev/disk/by-uuid/$_uuid"
 	# test, if symbolic link
@@ -286,13 +291,20 @@ function decode_programmed_diff_local {
 # parameter is key in a_interval array
 function decode_programmed_diff {
 	local _lpkey=$1
+
+	associative_array_has_value "a_interval" "${_lpkey}" 
+	local ret_test=$?
+	if [ $ret_test -eq 1 ]
+	then
+		#stdatelog "AAAA array a_interval ${_lpkey} is empty"
+		# return $BK_NOINTERVALSET as string
+		echo  "x${BK_NOINTERVALSET}x"
+		return 1
+	fi
+
 	# value in array: string with time value, dd:hh:mm  
         local _array=${a_interval[${_lpkey}]}
-	if test -z $_array 
-	then
-		echo "fatal error: a_interval ${_lpkey} is empty"
-		exit 1
-	fi 
+	# must work, is tested in 'associative_array_has_value'
         local _result_minutes=$( decode_programmed_diff_local $_array )
         echo $_result_minutes
 }
@@ -302,17 +314,17 @@ function decode_programmed_diff {
 #  1, if contains chars
 #  1, if string doesn't exist
 function is_number {
-        local _input=$1
-        if [[ -z $_input ]]
-        then
-                return 1
-        fi
+	local _input=$1
+	if [[ -z $_input ]]
+	then
+		return 1
+	fi
 	_input1=$_input
 	if test $_input -lt "0"
 	then
 		_input1=$(( $_input * (-1) ))
 	fi
-        # remove all numbers from _input
+	# remove all numbers from _input
         #       ${_input//[0-9]/}
         #
         # if length is zero, then it was a number
@@ -365,7 +377,7 @@ function encode_minutes {
 		_minutes=$(( $_minutes * (-1) ))
 		_is_negative="true"
 	fi
-        
+
 	local _days=$(( _minutes/_day  ))
         local _remainder=$(( _minutes - _days*_day   ))
 	local _hours=$(( _remainder/_hour   ))
@@ -426,7 +438,14 @@ function project_time_reached {
 	# date T time
         local _current_time=`date +%Y-%m-%dT%H:%M`
 	local _diff_minutes=$(time_diff_minutes  $_last_done_time  $_current_time  )
+
+	#decode_programmed_diff ${_lp_key}
 	local _programmed_diff_minutes=$( decode_programmed_diff ${_lp_key} )
+	#stdatelog "programmed_diff_minutes=$_programmed_diff_minutes"
+	if [ "$_programmed_diff_minutes" = "x${BK_NOINTERVALSET}x" ]
+	then 
+		return $BK_NOINTERVALSET
+	fi
 
 	# minutes after last done >=  programmed diff
 	if [  $_diff_minutes -ge "$_programmed_diff_minutes" ]
@@ -498,7 +517,6 @@ function do_retain_lines  {
 	# convert to array of 'retain' lines
 	# 0 = 'retain', 1 = level, 2 = count
 	lines=($retainslist)
-#echo "BBBB ${lines[*]}"
 	IFS=$OIFS
 
 
@@ -541,7 +559,7 @@ function do_info_line  {
 
 	local project=${1}
         lpkey=${lv_disk}_${project}
-	stdatelog "lpkey: '$lpkey' "
+	#dateecho "lookup for key '$lpkey' in array 'a_interval' "
         current_date=`date +%Y-%m-%dT%H:%M`
 
 	# look up for last, next in    programmed     
@@ -551,23 +569,35 @@ function do_info_line  {
         then
 		# last line in done file
 		last_done_date=$(gawk NF  $last_done_file | gawk  'END {print }' -)
-
 	fi
 
 	# 1- last
 	last_done_minutes=$(   time_diff_minutes  "$last_done_date"  "$current_date"  )
 	# 2. programmed
-	programmed_diff_minutes=$(  decode_programmed_diff ${lpkey} )
+	#decode_programmed_diff ${_lp_key}
+	local _programmed_diff_minutes=$( decode_programmed_diff ${lpkey} )
+	#stdatelog "programmed_diff_minutes=$_programmed_diff_minutes"
+	if [ "$_programmed_diff_minutes" = "x${BK_NOINTERVALSET}x" ]
+	then 
+		return $BK_NOINTERVALSET
+	fi
+	#programmed_diff_minutes=$(  decode_programmed_diff ${lpkey} )
+	programmed_diff_minutes=$_programmed_diff_minutes
 	# 3. last done
 	done_diff_minutes=$(( programmed_diff_minutes - last_done_minutes ))
 
 
         # ret , 0 = do backup, 1 = interval not reached, 2 = daytime not reached
         project_time_reached $lpkey 
-        project_is_dirty=$?
+        local _project_is_dirty=$?
+        if test $_project_is_dirty -eq $BK_NOINTERVALSET
+        then
+		return $BK_NOINTERVALSET
+	fi
 
-        project_print=$( printf "%-14s\n"  $( echo "${project}" ) )
-	
+        #project_print=$( printf "%-13s\n"  $( echo "${project}" ) )
+        lpkey_print=$( printf "%-18s\n"  $( echo "${lpkey}" ) )
+
 	# last
 	last_done_formatted=$( encode_minutes  $last_done_minutes )
 	last_done_print=$( printf "%8s"  $last_done_formatted )
@@ -581,11 +611,11 @@ function do_info_line  {
 	programmed_print=$( printf "%8s"  $programmed_formatted )
 
 
-        if test $project_is_dirty -eq $lc_DONE_REACHED
+        if test $_project_is_dirty -eq $lc_DONE_REACHED
         then
 		check_pre_host $project 
 		ispre=$?
-		line="$lpkey --> $project_print   $last_done_print last, next in $done_diff_print,  programmed  $programmed_print,  reached,"
+		line="$lpkey_print $last_done_print last, next in $done_diff_print,  programmed  $programmed_print,  reached,"
 		if test $ispre -eq 0
 		then
 			# all is ok,  show line
@@ -595,7 +625,7 @@ function do_info_line  {
                         dateecho "$line source not available"
                 fi
 	else
-                line="$lpkey --> $project_print   $last_done_print last, next in $done_diff_print,  programmed  $programmed_print,  do nothing"
+                line="$lpkey_print $last_done_print last, next in $done_diff_print,  programmed  $programmed_print,  do nothing"
                 dateecho "$line"
         fi
 }
@@ -613,7 +643,8 @@ fi
 check_disk_by_uuid 
 goodlink=$?
 
-_targetdisk=$( targetdisk  )
+targetdisk2
+_targetdisk=$targetdisk2returnvalue
 _targetdisk_display_name="$_targetdisk"
 
 if [ $_targetdisk != $lv_disk ]
@@ -641,12 +672,18 @@ ispre=1
 mindiff=100000
 minexpected=10000
 
-stdatelog "==== next disk: '$_targetdisk_display_name' ===="
+#stdatelog "==== next disk: '$_targetdisk_display_name' ===="
 # find projects in time		
-dateecho "                 dd:hh:mm               dd:hh:mm               dd:hh:mm"
+dateecho "                   dd:hh:mm               dd:hh:mm               dd:hh:mm"
+
 for p in $array_projects
 do
 	do_info_line   $p
+	do_info_line_ret=$?
+	if [ $do_info_line_ret -eq $BK_NOINTERVALSET ]
+	then
+		exit $BK_NOINTERVALSET
+	fi
 	if test $lv_use_retains -gt 0
 	then
 		do_retain_lines $p
@@ -657,5 +694,4 @@ done
 exit 0
 
 # EOF
-
 
