@@ -38,10 +38,12 @@ lv_cc_logname="stop"
 
 
 #bv_logfile
+
 lastlogline=$( gawk  'END { print }'  $bv_logfile )
 readonly vtest="$text_marker_stop"
 if [[ $lastlogline == *"$vtest"* ]]
 then
+	dlog " "
 	dlog "  backup is already stopped, see last line of log"
 	dlog "$text_marker_stop, end reached, start backup again with './start_backup.sh'"
 	exit
@@ -49,7 +51,8 @@ fi
 
 readonly vtest1="$text_marker_error_in_stop"
 if [[ $lastlogline == *"$vtest1"* ]]
-then
+then 
+	dlog " "
 	dlog "  backup is already stopped, see last line of log"
 	dlog "$text_marker_error_in_stop, end reached, start backup again with './start_backup.sh'"
 	exit
@@ -61,4 +64,3 @@ touch stop
 dlog "  stop is set, backup stops at next chance"
 
 # EOF
-
