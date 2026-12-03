@@ -1,7 +1,7 @@
 
 # file exitcodes.sh 
 
-# bk_version  26.05.1
+# bk_version  26.11.1
 # included with 'source'
 
 # Copyright (C) 2017-2026 Richard Albrecht
@@ -111,6 +111,7 @@ readonly BK_DISK_BEGIN_FAILED=32
 readonly BK_DISK_END_FAILED=33
 readonly BK_MAIN_BEGIN_FAILED=34
 readonly BK_MAIN_END_FAILED=35
+
 readonly BK_PROJECT_DONE_REACHED=36
 readonly BK_PROJECT_DONE_NOT_REACHED=37
 readonly BK_PROJECT_DONE_WAITINTERVAL_REACHED=38
@@ -123,6 +124,8 @@ readonly BK_ASSOCIATIVE_ARRAY_EXISTS=40
 readonly BK_ASSOCIATIVE_ARRAY_NOT_EXISTS=41
 readonly BK_ASSOCIATIVE_ARRAY_IS_EMPTY=42
 readonly BK_ASSOCIATIVE_ARRAY_IS_NOT_EMPTY=43
+readonly BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE=44
+readonly BK_ASSOCIATIVE_ARRAY_HAS_VALUE=$BK_SUCCESS
 readonly BK_ASSOCIATIVE_ARRAY_IS_OK=$BK_SUCCESS
 
 # indexed arrays, values from 50 and more
@@ -152,7 +155,87 @@ readonly BK_WAITEND=74
 readonly BK_RUNNING=75
 
 # 
+# retain count is < 2, in bk_projects.sh 415
 readonly BK_ERRORINCOUNTERS=80
+
+function get_returncode {
+
+	local _ret=$1
+# 0
+	if [ $_ret -eq $BK_SUCCESS ]; then echo "SUCCESS"; return $BK_SUCCESS; fi;
+# 0
+	if [ $_ret -eq $BK_ARRAYSOK ]; then echo "ARRAYSOK"; return $BK_ARRAYSOK  ; fi;
+# 125
+	if [ $_ret -eq $BK_FATAL ]; then echo "FATAL"; return $BK_FATAL  ; fi;
+# 2
+	if [ $_ret -eq $BK_DISKLABELNOTGIVEN ]; then echo "DISKLABELNOTGIVEN"; return $BK_DISKLABELNOTGIVEN  ; fi;
+# 3
+	if [ $_ret -eq $BK_DISKLABELNOTFOUND ]; then echo "DISKLABELNOTFOUND"; return $BK_DISKLABELNOTFOUND  ; fi;
+# 4
+	if [ $_ret -eq $BK_DISKNOTUNMOUNTED ]; then echo "DISKNOTUNMOUNTED"; return $BK_DISKNOTUNMOUNTED  ; fi;
+# 5
+	if [ $_ret -eq $BK_MOUNTDIRTNOTEXIST ]; then echo "MOUNTDIRTNOTEXIST"; return $BK_MOUNTDIRTNOTEXIST  ; fi;
+# 6
+	if [ $_ret -eq $BK_TIMELIMITNOTREACHED ]; then echo "TIMELIMITNOTREACHED"; return $BK_TIMELIMITNOTREACHED  ; fi;
+# 7
+	if [ $_ret -eq $BK_DISKNOTMOUNTED ]; then echo "DISKNOTMOUNTED"; return $BK_DISKNOTMOUNTED  ; fi;
+# 8
+	if [ $_ret -eq $BK_NO_ARCHIVE_ROOT ]; then echo "NO_ARCHIVE_ROOT"; return $BK_NO_ARCHIVE_ROOT  ; fi;
+# 10
+	if [ $_ret -eq $BK_RSYNCFAILS ]; then echo "RSYNCFAILS"; return $BK_RSYNCFAILS  ; fi;
+# 11
+	if [ $_ret -eq $BK_NOINTERVALSET ]; then echo "NOINTERVALSET"; return $BK_NOINTERVALSET  ; fi;
+# 12
+	if [ $_ret -eq $BK_NORSNAPSHOTROOT ]; then echo "NORSNAPSHOTROOT"; return $BK_NORSNAPSHOTROOT  ; fi;
+# 13
+	if [ $_ret -eq $BK_DISKFULL ]; then echo "DISKFULL"; return $BK_DISKFULL  ; fi;
+# 14
+	if [ $_ret -eq $BK_ROTATE_FAILS ]; then echo "ROTATE_FAILS"; return $BK_ROTATE_FAILS  ; fi;
+# 15
+	if [ $_ret -eq $BK_FREEDISKSPACETOOSMALL ]; then echo "FREEDISKSPACETOOSMALL"; return $BK_FREEDISKSPACETOOSMALL  ; fi;
+# 16
+	if [ $_ret -eq $BK_CONNECTION_UNEXPECTEDLY_CLOSED ]; then echo "CONNECTION_UNEXPECTEDLY_CLOSED"; return $BK_CONNECTION_UNEXPECTEDLY_CLOSED  ; fi;
+# 17
+	if [ $_ret -eq $BK_DLOG_CC_LOGNAME_NOT_SET ]; then echo "DLOG_CC_LOGNAME_NOT_SET"; return $BK_DLOG_CC_LOGNAME_NOT_SET  ; fi;
+# 18
+	if [ $_ret -eq $BK_DISK_IS_NOT_SET_IN_CONF ]; then echo "DISK_IS_NOT_SET_IN_CONF"; return $BK_DISK_IS_NOT_SET_IN_CONF  ; fi;
+# 20
+	if [ $_ret -eq $BK_LOOP_TEST_RETURN ]; then echo "LOOP_TEST_RETURN"; return $BK_LOOP_TEST_RETURN  ; fi;
+# 21
+	if [ $_ret -eq $BK_DISK_TEST_RETURN ]; then echo "DISK_TEST_RETURN"; return $BK_DISK_TEST_RETURN  ; fi;
+
+#readonly BK_PROJECT_BEGIN_FAILED=30
+#readonly BK_PROJECT_END_FAILED=31
+#readonly BK_DISK_BEGIN_FAILED=32
+#readonly BK_DISK_END_FAILED=33
+#readonly BK_MAIN_BEGIN_FAILED=34
+#readonly BK_MAIN_END_FAILED=35
+
+#readonly BK_PROJECT_DONE_REACHED=36
+#readonly BK_PROJECT_DONE_NOT_REACHED=37
+#readonly BK_PROJECT_DONE_WAITINTERVAL_REACHED=38
+
+
+
+# 70
+	if [ $_ret -eq $BK_WAITING ]; then echo "WAITING"; return $BK_WAITING  ; fi;
+# 71
+	if [ $_ret -eq $BK_STOPPED ]; then echo "STOPPED"; return $BK_STOPPED  ; fi;
+# 72
+	if [ $_ret -eq $BK_EXECONCESTOPPED ]; then echo "EXECONCESTOPPED"; return $BK_EXECONCESTOPPED ; fi; 
+# 73
+	if [ $_ret -eq $BK_WAITINTERVAL ]; then echo "WAITINTERVAL"; return $BK_WAITINTERVAL  ; fi;
+# 74
+	if [ $_ret -eq $BK_WAITEND ]; then echo "WAITEND"; return $BK_WAITEND  ; fi;
+# 75
+	if [ $_ret -eq $BK_RUNNING ]; then echo "RUNNING"; return $BK_RUNNING  ; fi;
+
+
+	return $_ret
+
+
+# 
+}
 
 #########################
 #  text messages
@@ -192,16 +275,16 @@ readonly text_marker_stop="--- stopped ---"
 readonly text_do_once_count_reached="$text_marker_stop, end, bv_test_do_once_count loops reached"
 
 
+# used in loop, if $do_once_counter -gt 0 and $do_once_counter is not reached
+# not used in is_stopped.sh
+readonly text_marker_test_counter="--- test with counter is running ---"
+
 # used ins bk_main, after $bv_internalerrors length is not 0, 
 #  shows internal errors (rsync, rsnapshot)
 # used in is_stopped.sh   exit BK_FATAL
 readonly text_marker_error="--- end, error     ---"
 readonly text_marker_error_in_waiting="--- waiting, error ---"
 readonly text_marker_error_in_stop="--- stop, error    ---"
-
-# used in loop, if $do_once_counter -gt 0 and $do_once_counter is not reached
-# not used in is_stopped.sh
-readonly text_marker_test_counter="--- test with counter is running ---"
 
 
 # not used
@@ -223,7 +306,7 @@ readonly text_marker_end="--- marker end ---"
 
 
 # all
-: <<exit_code_comment
+: << "exit_code_comment"
 BK_SUCCESS=0
 BK_ARRAYSOK=0
 BK_FATAL=125
@@ -285,7 +368,7 @@ BK_ERRORINCOUNTERS=80
 exit_code_comment
 
 
-: <<msg_string_comment
+: << "msg_string_comment"
 readonly text_project_begin_failed="project begin failed"
 readonly text_project_end_failed="project end failed"
 readonly text_disk_begin_failed="tx disk begin failed"
@@ -308,4 +391,3 @@ readonly text_marker_end="--- marker end ---"
 msg_string_comment
 
 # EOF
-
