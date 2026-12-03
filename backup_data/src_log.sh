@@ -1,6 +1,6 @@
 # file: src_log.sh
 
-# bk_version 26.02.1
+# bk_version 26.11.1
 # included with 'source'
 
 
@@ -54,6 +54,10 @@
 readonly bv_logfile="cc_log.log"
 readonly bv_tracefile="trace.log"
 readonly bv_loopcounter="loop_counter.log"
+
+# for testloops only
+# loop, until 'bk_disks.sh' returns not '$BK_NORMALDISKLOOPEND'
+readonly bv_do_once_count="do_once_count.log"
 
 
 
@@ -145,6 +149,8 @@ function currentdate_for_log {
 #   bk_archive.sh:readonly lv_tracelogname="archive"
 #   bk_rsnapshot.sh:readonly lv_tracelogname="rsnapshot"
 function tlog {
+	return 0
+
 	local _tracelogname=$lv_tracelogname
 	if [  -z "${_tracelogname}" ]
 	then 
@@ -189,13 +195,6 @@ function tlog {
 	echo -e "$_msg" >> $bv_tracefile
 	return 0
 }
-
-
-
-
-
-
-
 
 
 
@@ -275,15 +274,50 @@ function get_loopcounter {
 # get formatted loop counter
 # 5 digits
 function get_runningnumber {
-	local _number=$( get_loopcounter )
+	local _loopcounter=$( get_loopcounter )
 	# format with 5 digits
 	# < 99999
 	local _fmt="%05d"
 	# > 5 digits, doesn't occur
-	local _runningnumber=$( printf ${_fmt}  ${_number} )
+	# limited in bk_main 445
+	# if (( _counter > 99999 ))
+
+	local _runningnumber=$( printf ${_fmt}  ${_loopcounter} )
 	echo $_runningnumber
 }
 
+#readonly bv_do_once_count="do_once_count.log"
+# get_do_once_counter
+function get_do_once_count {
+	local _ret="none"
+	# declared in line 60: bv_do_once_count="do_once_count.log"
+	local _counterfile="$bv_workingfolder/$bv_do_once_count"
+	if test -f "$_counterfile"  
+	then
+		wc=$( cat  $_counterfile | wc -l )
+		if [ $wc -eq 1 ]
+		then
+			_ret=$( tail  -n1 $_counterfile | cut -d' ' -f3 )
+		fi	
+	fi
+	echo $_ret
+}
+
+# get formatted do_once count
+# 5 digits
+function get_formatted_do_once_count {
+	local _counter=$( get_do_once_count )
+	# format with 5 digits
+	# < 99999
+	local _runningnumber="none"
+	if [ $_counter != "none" ]
+	then
+		local _fmt="%05d"
+		local _runningnumber=$( printf ${_fmt}  ${_counter} )
+	fi
+		
+	echo $_runningnumber
+}
 
 function is_associative_array {
 	local testarray=$1
@@ -318,6 +352,9 @@ function is_associative_array {
 	else
 		arraytestdlog "array '$testarray' is not an associative array"
 	fi
+	# BK_ASSOCIATIVE_ARRAY_NOT_EXISTS
+	# BK_ASSOCIATIVE_ARRAY_IS_EMPTY
+	# BK_ASSOCIATIVE_ARRAY_IS_NOT_EMPTY
 	return $retv
 }
 
@@ -326,11 +363,16 @@ function is_associative_array_ok {
 	#	dlog "is_associative_array_ok: '$nn'"
 	is_associative_array "$testarray"
 	local ret=$?
+	# BK_ASSOCIATIVE_ARRAY_NOT_EXISTS
+	# BK_ASSOCIATIVE_ARRAY_IS_EMPTY
+	# BK_ASSOCIATIVE_ARRAY_IS_NOT_EMPTY
+
 	# return values BK_ASSOCIATIVE_ARRAY_NOT_EXISTS, BK_ASSOCIATIVE_ARRAY_IS_EMPTY, BK_ASSOCIATIVE_ARRAY_IS_NOT_EMPTY
 	if [ $ret -eq $BK_ASSOCIATIVE_ARRAY_IS_EMPTY ] || [ $ret -eq $BK_ASSOCIATIVE_ARRAY_IS_NOT_EMPTY ]
 	then
 		return $BK_ASSOCIATIVE_ARRAY_IS_OK
 	fi
+	# BK_ASSOCIATIVE_ARRAY_NOT_EXISTS
 	return $ret
 }
 
@@ -348,18 +390,18 @@ function associative_array_has_value {
 	do
 		if [ $k = $key ]
 		then
+			#echo "key: $k"
 			arraytestdlog "has key '$k'"
-			return 0
+			return $BK_ASSOCIATIVE_ARRAY_HAS_VALUE
 		fi
 	done
 	arraytestdlog "key '$key' not found"
-	return 1
+	return $BK_ASSOCIATIVE_ARRAY_NOT_HAS_VALUE
 }
 
 
 function is_indexed_array {
 	local name=$1
-	local retv=$BK_INDEXED_ARRAY_NOT_EXISTS
 	local indexed_array_pattern="declare -a"
 	if !  [[ "$(declare -p $name 2>/dev/null)" == ${indexed_array_pattern}* ]] 
 	then 
@@ -380,48 +422,51 @@ function is_indexed_array {
 	if [[ "$(declare -p $name 2>/dev/null)" == ${not_empty_array_pattern}* ]]   
 	then
 		arraytestdlog "array '$name' is not empty"
-		#arraytestdlog "33333 array '$name' is not empty"
 		return $BK_INDEXED_ARRAY_IS_NOT_EMPTY
 	fi
-	return $retv
+	return $BK_INDEXED_ARRAY_NOT_EXISTS
 }
 
-
-function targetdisk {
+targetdisk1returnvalue=""
+function targetdisk1 {
 	local _disk_label=$1
-	arraytestdlog " in targetdisk  '$_disk_label'"
+	arraytestdlog " in function 'targetdisk1'  '$_disk_label'"
 
 	# test for a variable that does contain a value 
 	local _retval="empty"
 	if ! [[ $_disk_label ]]
 	then
 		arraytestdlog "label is empty"
-		echo $_retval
+		# disklabel not given, return string 'empty'
+		targetdisk1returnvalue=$_retval
 		return 1
 	fi
 	local _array="a_targetdisk"
 	is_associative_array_ok "a_targetdisk"
 	local RET=$?
 	arraytestdlog "return from 'is_associative_array_ok': $RET"
+	# array not found, return disklabel
 	if test $RET -gt 0
 	then
 		arraytestdlog "array '$_array' is empty, use normal disklabel '$_disk_label'"
-		echo "$_disk_label"
+		targetdisk1returnvalue=$_disk_label
 		return 0
 	fi
 
 	arraytestdlog "targetdisk array '$_array' check key, if inside, key '$_disk_label'"
 	associative_array_has_value "a_targetdisk" "$_disk_label"
 	RET=$?
+	# disklabel not found, return disklabel
 	if test $RET -gt 0 
 	then
 		arraytestdlog "targetdisk array '$_array': disklabel not found '$_disk_label'"
-		echo "$_disk_label"
+		targetdisk1returnvalue=$_disk_label
 		return 0
 	fi
 	local _targetdisk=${a_targetdisk[${_disk_label}]}
 	arraytestdlog "targetdisk array '$_array' is not empty, found disklabel '$_targetdisk'"
-	echo "$_targetdisk"
+	# disklabel found, return targetdisk, ok
+	targetdisk1returnvalue=$_targetdisk
 	return 0
 }
 
@@ -434,7 +479,7 @@ function get_label_of_mountpoint {
 }
 
 
-: <<block_comment
+: << "block_comment"
 
 # waittime check
 	if  (( first != second )) 
@@ -582,4 +627,3 @@ function test_normal_file {
 
 
 # EOF
-
