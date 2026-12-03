@@ -1,6 +1,6 @@
 # file: src_begin_end.sh
 
-# bk_version  26.04.1
+# bk_version  26.07.1
 # included with 'source'
 
 
@@ -59,14 +59,14 @@ function execute_begin_end {
 		#  is file,readable, executable
 		if  test_is_executable "$_script"
 		then
-			dlog "'$_script' found"
+			dlog "::: '$_script' found"
 			eval ./$_script
 			local RET=$?
 			sync
 			#dlog "RET $RET"
 			return $RET
 		fi
-		dlog "ERROR: '$_script' is not executable"
+		dlog "!! ERROR: '$_script' is not executable"
 		return 1
 	fi
 	startendtestlog "'$_script' not found"
@@ -122,4 +122,3 @@ function execute_disk_end {
 
 
 # EOF
-
