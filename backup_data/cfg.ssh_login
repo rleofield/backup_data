@@ -1,6 +1,6 @@
 # file: cfg.ssh_login
 
-# bk_version 26.04.1
+# bk_version 26.09.1
 # included with 'source'
 
 # Copyright (C) 2017-2026 Richard Albrecht
@@ -27,25 +27,29 @@
 # BK_*   - exitcodes, upper case, BK_*
 # cfg_*  - set in cfg.* file_
 
-# ssh login for notify message
+# ssh login parameter for notify messages to dektop
 
-####### personal part #######
-# if 'localhost' or '127.0.0.1'  then only local copy to Desktop
-# used in
-# bk_disks.sh:333:   if [ "${sshhost}" == "localhost" ] || [ "${sshhost}" == "127.0.0.1" ]
+####### local host part bein #######
 
 
-# 'sshhost' shouldn't be empty
+# parameter 'sshhost'
+
+# if sshhost is 'localhost' or '127.0.0.1', 
+#    then notify messages are copied only to local desktop
+
+# must not be empty
 readonly sshhost="localhost"
-readonly sshhost2=""
-# or
-# readonly sshhost2="localhost"
-# readonly sshhost="127.0.0.1"
 
+# can be empty
+readonly sshhost2=""
+
+
+
+# parameter 'sshlogin'
 
 # sshlogin = "name" (not empty)
 #    if sshhost = localhost or 127.0.0.1
-#        message is copied to local folder
+#        notify message is copied to local folder
 #        chown to "name" after writing the file do local desktop
 #        uses 'sshtargetfolder'  as local target folder
 #    if sshhost = "hostname"   
@@ -56,20 +60,27 @@ readonly sshhost2=""
 #
 # in all cases, message is copied to local folder 'backup_messages_test'
 
-# if sshlogin is empty, nothing is copied to remote PC or local Desktop
-
+# if sshlogin is empty, nothing is copied to remote PC 
+# sshlogin is used for 'chown user:user' at end of copy of notify message
 readonly sshlogin="rleo"
 readonly sshlogin2=""
+
+# parameter 'sshport'
 
 # port must be open at remote host
 readonly sshport="22"
 readonly sshport2=""
 
 
-# target folder for local/remote copy, slash at end!
+# parameter 'sshtargetfolder'
 
+# target folder for local/remote copy, 
+#    must be terminated with slash
+#    must not be empty
 readonly sshtargetfolder="/home/$sshlogin/Desktop/backup_messages/"
+
 readonly sshtargetfolder2=""
-####### personal part #######
+
+####### local host part end #######
 
 # EOF
