@@ -1,7 +1,7 @@
 # file: cfg.successlinesheader
 # old: cfg.target_disk_list
 
-# bk_version 26.04.1
+# bk_version 26.09.1
 # included with 'source'
 
 # Copyright (C) 2017-2026 Richard Albrecht
@@ -28,7 +28,7 @@
 # BK_*   - exitcodes, upper case, BK_*
 # cfg_*  - set in cfg.* file_
 
-####### host part #######
+####### host part begin #######
 
 # successarray header
 # used only in bk_disks.sh
@@ -43,10 +43,9 @@ SUCCESSLINE="bbackup:testData"
 
 SUCCESSLINEWIDTH=15
 
-# used in bk_disks.sh 343
 file_successloglines="successlist_bbackup.txt"
 
 
 
-####### host part #######
+####### host part end #######
 # EOF
