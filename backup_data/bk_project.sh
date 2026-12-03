@@ -1,10 +1,8 @@
 #!/bin/bash
 
-# shellcheck disable=SC2155
-# disable: Declare and assign separately to avoid masking return
 
 # file: bk_project.sh
-# bk_version  26.05.1
+# bk_version  26.11.1
 
 
 
@@ -24,6 +22,8 @@
 #------------------------------------------------------------------------------
 
 
+# shellcheck disable=SC2155
+# disable: Declare and assign separately to avoid masking return
 
 # call chain:
 # ./bk_main.sh, runs forever 
@@ -74,7 +74,7 @@ set -u
 # exit $BK_DISKNOTMOUNTED	- rsync error, see logs
 # exit $BK_SUCCESS		- all was ok
 
-# exit $BK_ERRORINCOUNTERS
+# exit $BK_ERRORINCOUNTERS	- retains count in config is < 2
 # exit $BK_ROTATE_FAILS
 # exit $BK_NORSNAPSHOTROOT
 # exit $BK_NOINTERVALSET
@@ -113,9 +113,6 @@ then
 fi
 ##########  end archive ##########################
 ##################################################
-
-
-
 
 
 
@@ -166,7 +163,7 @@ function remove_counter_file {
 	local _oldindex=$1
 	local _oldretain=${retainlevel[_oldindex]}
 	local _oldfile=${retainscountfiles[_oldindex]}
-	dlog "set count for retain '${_oldretain}' to 0"
+	#dlog "set count for retain '${_oldretain}' to 0"
 	# means: set linecounter to 0
 	rm "${_oldfile}"
 	#touch ${_oldfile}
@@ -187,18 +184,16 @@ function update_counter {
 
 	# set, if created_at exists
 	local _created_time=""
-	#  "retains_count"
-	dlog "- increment retains count: value: '${_nr_old_retain_lines}',  file:  '${_retains_count_file_name}'"
+
 	local _zero_interval_folder=$( echo "${lv_rsnapshot_root}${_currentretain}.0" )
-	#dlog "- _zero_interval_folder $_zero_interval_folder"
 	# plausibility check of zero interval folder, must be present
 	if test -d ${_zero_interval_folder}
 	then
-		# add one line retains count file
+		# add one line retains count file, means increment 'counter' = # of lines
 		echo "runs at: $_currenttime" >> ${_retains_count_file_name}
 
 		local _counternext=$( retain_file_lines $_retains_count_file_name )
-		dlog "- new value:                      '${_counternext}'"
+		dlog "- retains count $_currentretain: old '$_nr_old_retain_lines', new '${_counternext}'"
 		local _max_count=${retainscount[_index]}
 
 		# get loop number from previous 'created at' at current retain
@@ -206,39 +201,38 @@ function update_counter {
 		# loop number is at end
 		# created in bk_rsnapshot.sh:191
 		# defined in src_filenames.sh:readonly bv_createdatfileprefix="created_at_"
-		local cr_file=$( ls -1 ${lv_rsnapshot_root}${_currentretain}.0/${bv_createdatfileprefix}*  )
+		local _cr_file=$( ls -1 ${lv_rsnapshot_root}${_currentretain}.0/${bv_createdatfileprefix}*  )
+
 		# created_at_date_number_nnnnn
-		dlog "- check created info file: '$cr_file'"
-		if [ ! -z $cr_file ]
+		if [ ! -z $_cr_file ]
 		then
-			local line_in_cr_file=$( cat ${cr_file}  )
+			local _line_in_cr_file=$( cat ${_cr_file}  )
 			local pat="created at: "
 			# look up pattern after pat
 			# used at end of function
-			_created_time=${line_in_cr_file#$pat}
+			_created_time=${_line_in_cr_file#$pat}
 		else
-			dlog "- info file not found: '$cr_file'"
+			dlog "!! check created info file, file not found: '$_cr_file'"
 		fi
 	else
-		dlog "interval.0 folder: '${_zero_interval_folder}' check fails"
+		dlog "!! interval.0 folder: '${_zero_interval_folder}' check fails"
 		exit $BK_ROTATE_FAILS
 	fi
 
-	space="xxx"
-	case $_index in
-		0) 
-			space=" "
-			;;
-		1) 
-			space="  "
-			;;
-		2) 
-			space="   "
-			;;
-		3) 
-			space="    "
-			;;
-	esac
+	space=" "
+	if [[ $_index -eq 1 ]]
+	then
+		space="  "
+	fi
+	if [[ $_index -eq 2 ]]
+	then
+		space="   "
+	fi
+	if [[ $_index -eq 3 ]]
+	then
+		space="   "
+	fi
+	
 	local msg=""
 	if [ $_max_count -lt 10 ]
 	then
@@ -246,12 +240,13 @@ function update_counter {
 	else
 		msg=$( printf "%2d of %2d"  $_nr_old_retain_lines $_max_count )
 	fi
-	# "interval_done"
-	local intervaldonefile="${bv_intervaldonefolder}/${lv_lpkey}_done.txt"
-	dlog "- write reportline to '$intervaldonefile'"
-	reportline=$(  echo "($msg)${space}${_currentretain} at: $_currenttime created '${_created_time}'" )
-	dlog "- reportline is:  $reportline"
-	echo "$reportline" >> "$intervaldonefile"
+
+	# write to "interval_done" file
+	local _intervaldonefile="${bv_intervaldonefolder}/${lv_lpkey}_done.txt"
+	dlog "- write reportline to '$_intervaldonefile'"
+
+	local _reportline=$(  echo "(${msg})${space}${_currentretain} at: ${_currenttime} created '${_created_time}'" )
+	echo "$_reportline" >> "$_intervaldonefile"
 
 }
 
@@ -262,15 +257,20 @@ function do_rs {
 	local _index=$1
 	local _currentretain=${retainlevel[_index]}
 
-	dlog "- do retain '$_currentretain': in '$lv_project' at disk '$lv_disklabel'"
+	#dlog "- do retain '$_currentretain': in '$lv_project' at disk '$lv_disklabel'"
 #	dlog "--- rsync $_currentretain"
 	# parameter $INTERVAL $lv_disklabel $lv_project
 	# do first rsnapshot, is real sync
 	# ############ calls ./bk_rsnapshot.sh $_currentretain $lv_disklabel $lv_project #########
 	./bk_rsnapshot.sh $_currentretain $lv_disklabel $lv_project 
 	# #############################################################################
-	local RET=$?
-	dlog "- return of 'bk_rsnapshot.sh': $RET"
+
+	#exit $BK_RSYNCFAILS
+
+	local rs_ret=$?
+	#rs_ret=$BK_RSYNCFAILS
+	rr=$( get_returncode $rs_ret )
+	#dlog "- return of 'bk_rsnapshot.sh': $rr"
 	#    'rsnapshot_root'  doesn't exist 
 	#	exit $BK_NORSNAPSHOTROOT = 12
 	#    interval from caller is invalid
@@ -278,19 +278,19 @@ function do_rs {
 	#    after .sync, disk full or rsync error
 	#    	exit $BK_RSYNCFAILS = 8
 	#    after rotate
-	#    	exit BK_ROTATE_FAILS
+	#    	exit BK_ROTATE_FAILS = 14
 
-	if test $RET -eq $BK_NORSNAPSHOTROOT 
+	if test $rs_ret -eq $BK_NORSNAPSHOTROOT 
 	then
-		dlog "error in 'bk_rsnapshot.sh': rsnapshot root not found for '$lv_project'"
+		dlog "!! error in 'bk_rsnapshot.sh': rsnapshot root not found for '$lv_project'"
 		exit $BK_NORSNAPSHOTROOT
 	fi
-	if test $RET -eq $BK_NOINTERVALSET 
+	if test $rs_ret -eq $BK_NOINTERVALSET 
 	then
-		dlog "error in 'bk_rsnapshot.sh': interval not found in cfg of  '$lv_project'"
+		dlog "!! error in 'bk_rsnapshot.sh': interval not found in cfg of  '$lv_project'"
 		exit $BK_NOINTERVALSET
 	fi
-	if test $RET -eq $BK_RSYNCFAILS
+	if test $rs_ret -eq $BK_RSYNCFAILS
 	then
 		# check for space on backup disk
 		# ${lv_disklabel}_${lv_project}
@@ -300,7 +300,7 @@ function do_rs {
 		dlog "count found text: $wcgr"
 		if [ $wcgr -gt 0 ]
 		then
-			dlog "error in 'bk_rsnapshot.sh':  'No space left on device', '$lv_project'"
+			dlog "!! error in 'bk_rsnapshot.sh':  'No space left on device', '$lv_project'"
 			exit $BK_DISKFULL
 		fi	
 		dlog "check log 'rr_${lv_lpkey}' for text: 'connection unexpectedly closed' ??'"
@@ -308,7 +308,7 @@ function do_rs {
 		dlog "count found text: $wcgr"
 		if [ $wcgr -gt 0 ]
 		then
-			dlog "error in 'bk_rsnapshot.sh':  'connection unexpectedly closed', '$lv_project'"
+			dlog "!! error in 'bk_rsnapshot.sh':  'connection unexpectedly closed', '$lv_project'"
 			dlog "RET in bk_project: '$BK_CONNECTION_UNEXPECTEDLY_CLOSED'"
 			exit $BK_CONNECTION_UNEXPECTEDLY_CLOSED
 		fi
@@ -316,20 +316,18 @@ function do_rs {
 		# file has vanished
 
 
-		dlog "error in 'bk_rsnapshot.sh': rsync fails '$lv_project'"
+		dlog "!! error in 'bk_rsnapshot.sh': rsync fails '$lv_project'"
 		exit $BK_RSYNCFAILS
 	fi
-	if test $RET -eq $BK_ROTATE_FAILS
+	if test $rs_ret -eq $BK_ROTATE_FAILS
 	then
 		dlog ""
-		dlog "check log 'aa_${lv_lpkey}', look for errors of command 'mv' "
-		dlog "check log 'aa_${lv_lpkey}', look for errors of command 'mv' "
-		dlog "check log 'aa_${lv_lpkey}', look for errors of command 'mv' "
+		dlog "!! check log 'aa_${lv_lpkey}', look for errors of command 'mv' "
 		dlog ""
 		exit $BK_ROTATE_FAILS
 	fi
 
-	return $RET
+	return $rs_ret
 
 }
 
@@ -374,7 +372,7 @@ function do_rs_first {
 	if test $rs_first_RET -eq 0
 	then
 		# first was ok, update counter
-		dlog "- sync '$lv_project' done"
+		dlog "- sync done '$lv_project'"
 		# increment index 0 counter
 		# counter file doesn't exist 
 		update_counter $_index
@@ -418,7 +416,8 @@ lv_cc_logname="${lv_disklabel}:project:${lv_project}"
 # used in tlog() in 'src_log.sh'
 readonly lv_tracelogname="project"
 
-readonly lv_targetdisk=$( targetdisk "$lv_disklabel" )
+targetdisk1 "$lv_disklabel" 
+readonly lv_targetdisk=${targetdisk1returnvalue}
 
 lv_label_displayname="$lv_disklabel"
 if [ "$lv_disklabel" != "$lv_targetdisk" ]
@@ -429,14 +428,14 @@ fi
 
 tlog "start:  '$lv_lpkey'"
 
-dlog ""
+#dlog ""
 dlog "== start project '$lv_project' at disk '$lv_label_displayname' =="
 
 # check, if config file exists, then we do a backup with 'rsnapshot'
 readonly lv_rsnapshot_cfg_file=${bv_conffolder}/${lv_lpkey}.conf
 if  [ ! -f ./"${lv_rsnapshot_cfg_file}" ]
 then
-	dlog "'${lv_rsnapshot_cfg_file}' doesn't exist"
+	dlog "!! '${lv_rsnapshot_cfg_file}' doesn't exist"
 	exit $BK_RSYNCFAILS
 fi
 
@@ -549,7 +548,7 @@ if test $counter -ge  $max_count
 then	
 	# do index 1 = second level
 	index=1
-	dlog "- counter: $counter -ge  $max_count index: $index, root: $lv_rsnapshot_root"
+	#dlog "- counter: $counter -ge  $max_count index: $index, root: $lv_rsnapshot_root"
 	tlog "do second"
 	##########  do rs index = 1  #############################################################
 	do_rs_123 $index
@@ -564,7 +563,7 @@ then
 	then
 		# do index 2 = third level
 		index=2
-		dlog "- counter: $counter -ge  $max_count index: $index, root: $lv_rsnapshot_root"
+		#dlog "- counter: $counter -ge  $max_count index: $index, root: $lv_rsnapshot_root"
 		tlog "do third"
 		##########  do rs index = 2  #############################################################
 		do_rs_123 $index
@@ -578,7 +577,7 @@ then
 		then
 	                # do index 3 = fourth level
 			index=3
-			dlog "- counter: $counter -ge  $max_count index: $index, root: $lv_rsnapshot_root"
+			#dlog "- counter: $counter -ge  $max_count index: $index, root: $lv_rsnapshot_root"
 			tlog "do fourth"
 
 			##########  do rs index = 3  #############################################################
@@ -604,7 +603,7 @@ then
 				# oldindex 3
 				index=4 # 1 after last
 
-				dlog "- counter: $counter -gt  $max_count index: $index, root: $lv_ro_rsnapshot_root"
+				#dlog "- counter: $counter -gt  $max_count index: $index, root: $lv_ro_rsnapshot_root"
 				#_oldfile=${retainscountfiles[$oldindex]}
 				dlog ""
 				dlog "(in index 4) do no rotate: '$lv_project' at disk '$lv_disklabel'"
@@ -632,4 +631,3 @@ dlog ""
 
 
 # EOF
-
