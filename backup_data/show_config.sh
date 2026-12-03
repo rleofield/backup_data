@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # file: show_config.sh
-# bk_version  26.01.1
+# bk_version  26.11.1
 
 
 # Copyright (C) 2017-2026 Richard Albrecht
@@ -19,7 +19,7 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 #------------------------------------------------------------------------------
 
-# 
+
 
 . ./cfg.working_folder
 . ./cfg.projects
@@ -35,19 +35,28 @@ fi
 
 set -u
 
-RSNAPSHOT=""
+lv_backup_source_folder_exists="0"
+if [  $# -gt 0 ]
+then
+	lv_backup_source_folder_exists=$1
+	lv_backup_source_folder_exists="1"
+fi
+
+
+
+log_RSNAPSHOT=""
 function dlog1 {
-	echo "$RSNAPSHOT -->  $1"
+	echo "$log_RSNAPSHOT -->  $1"
 }
 ###### some functions ############
 function decode_pdiff_local {
-       local _interval=$1
-       local _oldifs=$IFS
-       IFS=':'
-       # split into array
-       local _array=(${_interval})
-       IFS=$_oldifs
-       local _length=${#_array[@]}
+	local _interval=$1
+	local _oldifs=$IFS
+	IFS=':'
+	# split into array
+	local _array=(${_interval})
+	IFS=$_oldifs
+	local _length=${#_array[@]}
 
 	# use num# = use base 10,  to prevent interpretation as octal numbers.
 
@@ -79,8 +88,8 @@ function decode_pdiff_local {
 function decode_pdiff {
 	local _k=$1
 	local _interval=${a_interval[${_k}]}
-        local _r2=$( decode_pdiff_local ${a_interval[${_k}]} )
-        echo $_r2
+	local _r2=$( decode_pdiff_local ${a_interval[${_k}]} )
+	echo $_r2
 }
 
 function encode_diff {
@@ -155,12 +164,57 @@ echo "found projects"
 echo "${projects[@]}"
 
 
+function check_backup_line {
+	local _conf=$1
+	local backupslist=$( cat ${_conf} | grep ^backup )
+	local _oldifs=$IFS
+IFS='
+'
+	local backups=($backupslist)
+	IFS=$_oldifs
+	for i in "${backups[@]}"
+	do
+		if test $lv_backup_source_folder_exists -eq 1
+		then
+			local line="$i"
+			local _bfolder=$( echo "$line" | awk '{print $2}' )
+			if [[ -d $_bfolder ]]
+			then
+				line="${line} -- local is ok"
+			else
+				if [[ $_bfolder == *":"* ]]
+				then
+					local _host=$( echo "$_bfolder" | cut -d':' -f1 )
+					local _path=$( echo "$_bfolder" | cut -d':' -f2 )
+					# x=ok=99; y=nok=88;
+					local sshline="$( cat ${cfg} | grep ^ssh_args )"
+					local sshport=$( echo "$sshline" | awk '{print $3}' )
+					ssh -p $sshport $_host "if test  -d $_path; then  exit 99; else exit 88; fi" &> /dev/null
+					RET=$?
+					if test  $RET -eq 99
+					then
+						# host and backupfolder exists
+						line="$line    --  remote is  ok"
+					else
+						line="$line    --  remote not ok"
+					fi
+				else
+					line="$line    --  local is not ok, maybe is subvol?"
+				fi
+			fi
+			dlog1 "$line"
+		else
+			dlog1 "$i"
+		fi
+	done
+	return 0
+}
 
 for _project in ${projects[@]}
 do
 
 	_projekt_conf=${lv_conffolder}/${_project}.conf
-	RSNAPSHOT=$_project
+	log_RSNAPSHOT=$_project
 
 
 	if [ -f ${_projekt_conf} ]
@@ -171,7 +225,7 @@ do
 		_oldifs=$IFS
 IFS='
 '
-		lines=($retainslist)
+		retainlines=($retainslist)
 		backups=($backupslist)
 
 
@@ -195,93 +249,65 @@ IFS='
 		declare -A retainscount
 		declare -A retains
 
-		for i in "${lines[@]}"
+		for i in "${retainlines[@]}"
 		do
-			#echo "i: ${i}"
 			# split to array with ()
 			_line=($i)
 			# 0 = keyword 'retain', 1 = level= e.g. eins,zwei,drei, 2 = count
 			retainscount[$n]=${_line[2]}
 			retains[$n]=${_line[1]}
-			#echo "line: ${_line[2]}"
 			(( n++ ))
 		done
 
 		dlog1 "-----------------"
+		_interval=$( cat cfg.projects | grep -v declare | grep -v '#' |  grep $_project | grep a_interval )
+		dlog1 "$_interval"
+
 		pdiff=$( decode_pdiff ${_project})
-
-		#dlog1 "pdiff: $pdiff"
-
-		#t=$( printf "%3d"  $ncount )
-		ecdiff=$(encode_diff $pdiff)
-		rr=$pdiff
 		ncount=$(( retainscount[0] ))
-		dlog1 "retain 0 = ${retainscount[0]} times, every $( encode_diff $rr), total $( printf '%3d'  $ncount )"
-		rr=$(( pdiff * retainscount[0] ))
+		dlog1 "retain 0 = ${retainscount[0]} times, every $( encode_diff $pdiff), total $( printf '%3d'  $ncount )"
+		pdiff=$(( pdiff * retainscount[0] ))
 		ncount=$(( ncount * retainscount[1] )) 
-		dlog1 "retain 1 = ${retainscount[1]} times, every $( encode_diff $rr), total $( printf '%3d'  $ncount )"
-		rr=$(( rr * retainscount[1] ))
+		dlog1 "retain 1 = ${retainscount[1]} times, every $( encode_diff $pdiff), total $( printf '%3d'  $ncount )"
+		pdiff=$(( pdiff * retainscount[1] ))
 		ncount=$(( ncount * retainscount[2] )) 
-		dlog1 "retain 2 = ${retainscount[2]} times, every $( encode_diff $rr), total $( printf '%3d'  $ncount )"
-		rr=$(( rr * retainscount[2] ))
+		dlog1 "retain 2 = ${retainscount[2]} times, every $( encode_diff $pdiff), total $( printf '%3d'  $ncount )"
+		pdiff=$(( pdiff * retainscount[2] ))
 		ncount=$(( ncount * retainscount[3] )) 
-		dlog1 "retain 3 = ${retainscount[3]} times, every $( encode_diff $rr), total $( printf '%3d'  $ncount )"
-		rr=$(( rr * retainscount[3] ))
-		dlog1 "         last copy after: $( encode_diff $rr)"
+		dlog1 "retain 3 = ${retainscount[3]} times, every $( encode_diff $pdiff), total $( printf '%3d'  $ncount )"
+		pdiff=$(( pdiff * retainscount[3] ))
+		dlog1 "         last copy after: $( encode_diff $pdiff)"
 		dlog1 "-----------------"
 
-#		retainslist=$( cat ${cfg} | grep ^retain )
-#		lines=($retainslist)
-		for i in "${lines[@]}"
+		for retainline in "${retainlines[@]}"
 		do
-			dlog1 "$i"
+			dlog1 "$retainline"
 		done
+		dlog1 "-----------------"
 		cfg="${_projekt_conf}"
 		dlog1 "$( cat ${cfg} | grep ^logfile )" 
 		dlog1 "$( cat ${cfg} | grep ^rsync_short_args )"
 		dlog1 "$( cat ${cfg} | grep ^rsync_long_args )"
 		dlog1 "$( cat ${cfg} | grep ^exclude_file )"
 		dlog1 "$( cat ${cfg} | grep ^ssh_args )"
-		for i in "${backups[@]}"
-		do
-			dlog1 "$i"
-		done
 		dlog1 "-----------------"
-		dlog1 ""
-		cat cfg.projects | grep -v declare | grep -v '#' |  grep $_project
+		check_backup_line ${cfg}
+
+		dlog1 "-----------------"
 		dlog1 ""
 		dlog1 "======"
 	else
 		dlog1 ""
 		dlog1 "======"
-		dlog1 "Project: $RSNAPSHOT"
-		dlog1 "${RSNAPSHOT}.conf does not exist, is archive?"
+		dlog1 "Project: $_project"
+		dlog1 "${_project}.conf does not exist, is archive?"
 		dlog1 "======"
 
 	fi
 
 done
-
 echo "================="
-
-
 echo ""
-#echo "all disks"
-#echo "$bv_disklist"
-echo ""
-
-#echo "all Projects"
-#cat cfg.projects | grep -v declare | grep -v '#' | grep a_projects
-echo ""
-
-#echo "all intervals"
-#cat cfg.projects | grep -v declare | grep -v '#'| grep -v pdiff | grep a_interval
-echo ""
-
-#echo "all wait times"
-#cat cfg.projects | grep -v declare | grep -v '#' | grep -v pdiff | grep a_waittime
-
 
 # EOF
-
 
